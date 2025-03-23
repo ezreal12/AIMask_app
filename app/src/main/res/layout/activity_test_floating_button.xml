@@ -19,6 +19,14 @@
         android:layout_height="wrap_content"
         android:text="권한 상태: 확인 중..."
         android:textSize="16sp"
+        android:layout_marginBottom="8dp"/>
+
+    <TextView
+        android:id="@+id/tvAutoInputStatus"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="자동 입력 서비스: 확인 중..."
+        android:textSize="16sp"
         android:layout_marginBottom="16dp"/>
 
     <Button
@@ -33,6 +41,13 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:text="오버레이 권한 요청"
+        android:layout_marginBottom="8dp"/>
+
+    <Button
+        android:id="@+id/btnStartAutoInputService"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="자동 입력 서비스 활성화"
         android:layout_marginBottom="24dp"/>
 
     <TextView
@@ -77,13 +92,27 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:text="버튼 숨기기"
-        android:layout_marginBottom="24dp"/>
+        android:layout_marginBottom="16dp"/>
 
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="참고: 플로팅 버튼을 클릭하면 스크린샷 요청 이벤트가 발생합니다."
-        android:textSize="14sp"
-        android:layout_marginTop="16dp"/>
+        android:text="테스트 입력 필드"
+        android:textSize="16sp"
+        android:textStyle="bold"
+        android:layout_marginBottom="8dp"/>
+
+    <EditText
+        android:id="@+id/etTestInput"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="자동 입력 테스트를 위한 입력 필드"
+        android:layout_marginBottom="16dp"/>
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="참고: 플로팅 버튼을 클릭하면 마지막으로 포커스를 둔 입력 필드에 자동 입력이 실행됩니다."
+        android:textSize="14sp"/>
 
 </LinearLayout>

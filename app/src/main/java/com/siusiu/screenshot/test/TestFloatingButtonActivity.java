@@ -13,6 +13,7 @@ import android.os.IBinder;
 import android.provider.Settings;
 import android.view.View;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -24,6 +25,7 @@ import androidx.core.content.ContextCompat;
 
 import com.siusiu.screenshot.R;
 import com.siusiu.screenshot.modules.floating.FloatingButtonService;
+import com.siusiu.screenshot.modules.input.AutoInputService;
 import com.siusiu.screenshot.utils.LogUtil;
 
 /**
@@ -41,16 +43,26 @@ public class TestFloatingButtonActivity extends AppCompatActivity
     private Button btnStopService;
     private Button btnShowButton;
     private Button btnHideButton;
+    private Button btnStartAutoInputService;
     private TextView tvStatus;
+    private TextView tvAutoInputStatus;
+    private EditText etTestInput;
 
     // 서비스 관련
     private FloatingButtonService mFloatingButtonService;
     private boolean mIsBound = false;
+    private boolean mIsAutoInputServiceEnabled = false;
 
     // 오버레이 권한 콜백 (ActivityResultContracts 사용)
     private ActivityResultLauncher<Intent> overlayPermissionLauncher = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(),
             result -> checkRequiredPermissions()
+    );
+
+    // 접근성 설정 콜백
+    private ActivityResultLauncher<Intent> accessibilitySettingsLauncher = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(),
+            result -> updateAutoInputServiceStatus()
     );
 
     /**
@@ -89,6 +101,9 @@ public class TestFloatingButtonActivity extends AppCompatActivity
 
         // 권한 확인
         checkRequiredPermissions();
+
+        // 자동 입력 서비스 상태 확인
+        updateAutoInputServiceStatus();
     }
 
     /**
@@ -101,7 +116,10 @@ public class TestFloatingButtonActivity extends AppCompatActivity
         btnStopService = findViewById(R.id.btnStopService);
         btnShowButton = findViewById(R.id.btnShowButton);
         btnHideButton = findViewById(R.id.btnHideButton);
+        btnStartAutoInputService = findViewById(R.id.btnStartAutoInputService);
         tvStatus = findViewById(R.id.tvStatus);
+        tvAutoInputStatus = findViewById(R.id.tvAutoInputStatus);
+        etTestInput = findViewById(R.id.etTestInput);
 
         // 버튼 클릭 리스너 설정
         btnCheckPermission.setOnClickListener(v -> checkRequiredPermissions());
@@ -110,6 +128,7 @@ public class TestFloatingButtonActivity extends AppCompatActivity
         btnStopService.setOnClickListener(v -> stopFloatingButtonService());
         btnShowButton.setOnClickListener(v -> showFloatingButton());
         btnHideButton.setOnClickListener(v -> hideFloatingButton());
+        btnStartAutoInputService.setOnClickListener(v -> openAccessibilitySettings());
     }
 
     /**
@@ -157,6 +176,35 @@ public class TestFloatingButtonActivity extends AppCompatActivity
     }
 
     /**
+     * 자동 입력 서비스 상태 업데이트
+     */
+    private void updateAutoInputServiceStatus() {
+        mIsAutoInputServiceEnabled = AutoInputService.isServiceEnabled(this);
+
+        if (mIsAutoInputServiceEnabled) {
+            tvAutoInputStatus.setText("자동 입력 서비스: 활성화됨");
+            tvAutoInputStatus.setTextColor(getResources().getColor(android.R.color.holo_green_dark));
+            btnStartAutoInputService.setText("자동 입력 서비스 설정");
+        } else {
+            tvAutoInputStatus.setText("자동 입력 서비스: 비활성화됨");
+            tvAutoInputStatus.setTextColor(getResources().getColor(android.R.color.holo_red_dark));
+            btnStartAutoInputService.setText("자동 입력 서비스 활성화");
+        }
+    }
+
+    /**
+     * 접근성 설정 화면 열기
+     */
+    private void openAccessibilitySettings() {
+        Intent intent = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
+        accessibilitySettingsLauncher.launch(intent);
+
+        Toast.makeText(this,
+                "설정에서 '자동 입력 서비스'를 찾아 활성화해주세요",
+                Toast.LENGTH_LONG).show();
+    }
+
+    /**
      * UI 상태 업데이트
      */
     private void updateUIState() {
@@ -178,6 +226,13 @@ public class TestFloatingButtonActivity extends AppCompatActivity
      * 플로팅 버튼 서비스 시작
      */
     private void startFloatingButtonService() {
+        // 자동 입력 서비스가 활성화되어 있지 않으면 활성화 안내
+        if (!mIsAutoInputServiceEnabled) {
+            Toast.makeText(this,
+                    "플로팅 버튼의 자동 입력 기능을 사용하려면 자동 입력 서비스도 활성화하세요",
+                    Toast.LENGTH_LONG).show();
+        }
+
         Intent intent = new Intent(this, FloatingButtonService.class);
         startService(intent);
         bindService(intent, mServiceConnection, Context.BIND_AUTO_CREATE);
@@ -232,6 +287,12 @@ public class TestFloatingButtonActivity extends AppCompatActivity
             Toast.makeText(this, "스크린샷 요청됨! 여기서 캡처 로직 구현", Toast.LENGTH_LONG).show();
             LogUtil.d(TAG, "Screenshot requested");
         });
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        updateAutoInputServiceStatus();
     }
 
     @Override

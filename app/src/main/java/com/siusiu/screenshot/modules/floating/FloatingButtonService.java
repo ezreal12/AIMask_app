@@ -5,16 +5,22 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
+import android.content.ServiceConnection;
 import android.os.Binder;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.widget.Toast;
 
 import androidx.core.app.NotificationCompat;
 
 import com.siusiu.screenshot.MainActivity;
 import com.siusiu.screenshot.R;
+import com.siusiu.screenshot.modules.input.AutoInputService;
 import com.siusiu.screenshot.utils.Constants;
 import com.siusiu.screenshot.utils.LogUtil;
 
@@ -32,6 +38,15 @@ public class FloatingButtonService extends Service implements ButtonLayoutManage
 
     // 스크린샷 버튼 클릭 리스너
     private OnScreenshotRequestListener mScreenshotListener;
+
+    // 자동 입력 서비스 관련 변수
+    private AutoInputService mAutoInputService;
+
+    // 메인 스레드 핸들러
+    private Handler mMainHandler;
+
+    // 테스트 자동 입력 텍스트
+    private static final String TEST_AUTO_INPUT_TEXT = "이것은 플로팅 버튼을 통한 자동 입력 테스트입니다.";
 
     /**
      * 스크린샷 요청 리스너 인터페이스
@@ -53,6 +68,9 @@ public class FloatingButtonService extends Service implements ButtonLayoutManage
     public void onCreate() {
         super.onCreate();
         LogUtil.d(TAG, "FloatingButtonService 생성됨");
+
+        // 메인 핸들러 초기화
+        mMainHandler = new Handler(Looper.getMainLooper());
 
         // 버튼 레이아웃 관리자 초기화
         mButtonLayoutManager = new ButtonLayoutManager(this);
@@ -100,7 +118,7 @@ public class FloatingButtonService extends Service implements ButtonLayoutManage
         // 알림 생성
         NotificationCompat.Builder builder = new NotificationCompat.Builder(this, Constants.NOTIFICATION_CHANNEL_ID)
                 .setContentTitle("스크린샷 버튼 서비스")
-                .setContentText("스크린샷 버튼이 활성화되었습니다")
+                .setContentText("자동 입력 기능이 활성화되었습니다")
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setContentIntent(pendingIntent)
                 .setPriority(NotificationCompat.PRIORITY_LOW);
@@ -139,16 +157,64 @@ public class FloatingButtonService extends Service implements ButtonLayoutManage
         LogUtil.d(TAG, "Floating button clicked");
 
         // 버튼 클릭 피드백
-        Toast.makeText(this, "스크린샷 촬영", Toast.LENGTH_SHORT).show();
+        showToast("자동 입력 시도 중...");
 
-        // 스크린샷 리스너 호출
-        if (mScreenshotListener != null) {
-            mScreenshotListener.onScreenshotRequested();
+        // 약간의 지연 후 자동 입력 실행 (포커스 회복 위해)
+        mMainHandler.postDelayed(() -> {
+            performAutoInput();
+        }, 100); // 짧은 지연으로 UI 스레드 처리 완료 대기
+    }
+
+    /**
+     * 자동 입력 실행
+     */
+    private void performAutoInput() {
+        // 자동 입력 서비스 인스턴스 얻기
+        mAutoInputService = AutoInputService.getInstance();
+
+        // 자동 입력 서비스를 통해 텍스트 입력
+        if (mAutoInputService != null && mAutoInputService.isRunning()) {
+            mAutoInputService.inputText(TEST_AUTO_INPUT_TEXT, new AutoInputService.AutoInputCallback() {
+                @Override
+                public void onInputSuccess(String text) {
+                    showToast("자동 입력 성공");
+                    LogUtil.d(TAG, "자동 입력 성공: " + text);
+                }
+
+                @Override
+                public void onInputFailure(String errorMessage) {
+                    showToast("자동 입력 실패: " + errorMessage);
+                    LogUtil.e(TAG, "자동 입력 실패: " + errorMessage);
+
+                    // 스크린샷 리스너가 설정되어 있으면 대체 동작으로 스크린샷 요청
+                    if (mScreenshotListener != null) {
+                        mMainHandler.post(() -> {
+                            mScreenshotListener.onScreenshotRequested();
+                        });
+                    }
+                }
+            });
         } else {
-            // 스크린샷 액션 브로드캐스트
-            Intent screenshotIntent = new Intent(Constants.ACTION_TAKE_SCREENSHOT);
-            sendBroadcast(screenshotIntent);
+            // 자동 입력 서비스가 실행 중이 아니면 스크린샷 요청으로 폴백
+            if (mScreenshotListener != null) {
+                mScreenshotListener.onScreenshotRequested();
+                showToast("자동 입력 서비스가 실행 중이 아니어서 스크린샷 모드로 전환됩니다");
+            } else {
+                // 스크린샷 액션 브로드캐스트
+                Intent screenshotIntent = new Intent(Constants.ACTION_TAKE_SCREENSHOT);
+                sendBroadcast(screenshotIntent);
+                showToast("서비스가 실행 중이 아님");
+            }
         }
+    }
+
+    /**
+     * 토스트 메시지 표시
+     */
+    private void showToast(String message) {
+        mMainHandler.post(() -> {
+            Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+        });
     }
 
     /**

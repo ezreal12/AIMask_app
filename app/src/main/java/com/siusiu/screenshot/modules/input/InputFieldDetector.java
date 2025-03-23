@@ -4,6 +4,8 @@ import android.accessibilityservice.AccessibilityService;
 import android.content.Context;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.view.accessibility.AccessibilityEvent;
@@ -48,12 +50,16 @@ public class InputFieldDetector {
     private AccessibilityNodeInfo mLastDetectedInputNode;
     private String mLastDetectedInputText;
     private long mLastDetectedTimestamp;
+    private String mLastDetectedPackageName;
 
     // 싱글톤 인스턴스
     private static InputFieldDetector sInstance;
 
     // 입력 필드 감지 리스너
     private OnInputFieldListener mListener;
+
+    // 메인 스레드 핸들러
+    private Handler mMainHandler;
 
     /**
      * 입력 필드 감지 콜백 인터페이스
@@ -89,6 +95,7 @@ public class InputFieldDetector {
         mLastDetectedInputNode = null;
         mLastDetectedInputText = "";
         mLastDetectedTimestamp = 0;
+        mMainHandler = new Handler(Looper.getMainLooper());
     }
 
     /**
@@ -121,6 +128,11 @@ public class InputFieldDetector {
             case AccessibilityEvent.TYPE_VIEW_CLICKED:
             case AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED:
             case AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED:
+                // 현재 패키지 이름 저장
+                if (event.getPackageName() != null) {
+                    mLastDetectedPackageName = event.getPackageName().toString();
+                }
+
                 // 루트 노드로부터 시작해서 입력 필드 검색
                 AccessibilityNodeInfo rootNode = service.getRootInActiveWindow();
                 if (rootNode != null) {
@@ -210,7 +222,8 @@ public class InputFieldDetector {
                 !areNodesEqual(mLastDetectedInputNode, node));
         boolean isTextChanged = !TextUtils.equals(mLastDetectedInputText, currentText);
 
-        if (isFocused && (isNewNode || isTextChanged)) {
+        // 포커스된 필드 또는 새로운 편집 가능 필드 감지
+        if ((isFocused || node.isEditable()) && (isNewNode || isTextChanged)) {
             LogUtil.d(TAG, "입력 필드 감지: " +
                     (node.getClassName() != null ? node.getClassName() : "Unknown") +
                     ", Text: " + (currentText.length() > 20 ?
@@ -277,7 +290,7 @@ public class InputFieldDetector {
     }
 
     /**
-     * 마지막으로 감지된 입력 필드에 텍스트 입력
+     * 마지막으로 감지된 입력 필드에 텍스트 입력 전 포커스 확보 시도
      * @param text 입력할 텍스트
      * @return 성공 여부
      */
@@ -291,6 +304,9 @@ public class InputFieldDetector {
             LogUtil.e(TAG, "현재 필드는 편집 가능하지 않습니다");
             return false;
         }
+
+        // 포커스 확보 시도
+        ensureFocus();
 
         boolean result = false;
 
@@ -326,6 +342,32 @@ public class InputFieldDetector {
         }
 
         return result;
+    }
+
+    /**
+     * 포커스 확보 시도
+     * 플로팅 버튼 클릭 등으로 포커스를 잃었을 때 복구 시도
+     */
+    private void ensureFocus() {
+        if (mLastDetectedInputNode == null) {
+            return;
+        }
+
+        // 이미 포커스가 있으면 아무 것도 하지 않음
+        if (mLastDetectedInputNode.isFocused()) {
+            return;
+        }
+
+        LogUtil.d(TAG, "포커스 복구 시도 중...");
+
+        // 포커스 액션 수행
+        boolean focusResult = mLastDetectedInputNode.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
+
+        if (focusResult) {
+            LogUtil.d(TAG, "포커스 복구 성공");
+        } else {
+            LogUtil.w(TAG, "포커스 복구 실패");
+        }
     }
 
     /**
@@ -379,6 +421,33 @@ public class InputFieldDetector {
                 Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
 
         return enabledServicesSetting != null && enabledServicesSetting.contains(expectedServiceName);
+    }
+
+    /**
+     * 마지막으로 감지된 입력 필드 정보 가져오기
+     * @return 현재 감지된 입력 필드 인스턴스 또는 null
+     */
+    public AccessibilityNodeInfo getLastDetectedInputNode() {
+        if (mLastDetectedInputNode != null) {
+            return AccessibilityNodeInfo.obtain(mLastDetectedInputNode);
+        }
+        return null;
+    }
+
+    /**
+     * 마지막으로 감지된 입력 필드 텍스트 가져오기
+     * @return 마지막으로 감지된 텍스트
+     */
+    public String getLastDetectedInputText() {
+        return mLastDetectedInputText;
+    }
+
+    /**
+     * 마지막으로 감지된 패키지 이름 가져오기
+     * @return 패키지 이름
+     */
+    public String getLastDetectedPackageName() {
+        return mLastDetectedPackageName;
     }
 
     /**

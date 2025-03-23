@@ -8,6 +8,7 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Binder;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -18,7 +19,6 @@ import android.widget.Toast;
 import androidx.core.app.NotificationCompat;
 
 import com.siusiu.screenshot.MainActivity;
-import com.siusiu.screenshot.test.TestAutoInputActivity;
 import com.siusiu.screenshot.utils.Constants;
 import com.siusiu.screenshot.utils.LogUtil;
 
@@ -179,7 +179,7 @@ public class AutoInputService extends AccessibilityService
         }
 
         // 앱으로 돌아가는 인텐트
-        Intent notificationIntent = new Intent(this, TestAutoInputActivity.class);
+        Intent notificationIntent = new Intent(this, MainActivity.class);
         PendingIntent pendingIntent = PendingIntent.getActivity(
                 this, 0, notificationIntent,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
@@ -188,7 +188,7 @@ public class AutoInputService extends AccessibilityService
         NotificationCompat.Builder builder = new NotificationCompat.Builder(this, Constants.NOTIFICATION_CHANNEL_ID)
                 .setContentTitle("자동 입력 서비스")
                 .setContentText("자동 입력 서비스가 실행 중입니다")
-                .setSmallIcon(android.R.drawable.ic_dialog_info) // 안드로이드 기본 아이콘 사용
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setContentIntent(pendingIntent)
                 .setPriority(NotificationCompat.PRIORITY_LOW);
 
@@ -213,9 +213,17 @@ public class AutoInputService extends AccessibilityService
             return;
         }
 
+        // 현재 감지된 입력 필드가 없지만 InputFieldDetector에 저장된 필드가 있는지 확인
         if (mCurrentInputField == null) {
-            notifyInputFailure("활성화된 입력 필드가 없습니다");
-            return;
+            AccessibilityNodeInfo savedNode = mInputFieldDetector.getLastDetectedInputNode();
+            if (savedNode != null) {
+                mCurrentInputField = savedNode;
+                mCurrentInputText = mInputFieldDetector.getLastDetectedInputText();
+                LogUtil.d(TAG, "저장된 입력 필드 사용");
+            } else {
+                notifyInputFailure("활성화된 입력 필드가 없습니다");
+                return;
+            }
         }
 
         // 백그라운드 작업으로 텍스트 입력 수행
@@ -257,9 +265,17 @@ public class AutoInputService extends AccessibilityService
             return;
         }
 
+        // 현재 감지된 입력 필드가 없지만 InputFieldDetector에 저장된 필드가 있는지 확인
         if (mCurrentInputField == null) {
-            notifyInputFailure("활성화된 입력 필드가 없습니다");
-            return;
+            AccessibilityNodeInfo savedNode = mInputFieldDetector.getLastDetectedInputNode();
+            if (savedNode != null) {
+                mCurrentInputField = savedNode;
+                mCurrentInputText = mInputFieldDetector.getLastDetectedInputText();
+                LogUtil.d(TAG, "저장된 입력 필드 사용");
+            } else {
+                notifyInputFailure("활성화된 입력 필드가 없습니다");
+                return;
+            }
         }
 
         // 백그라운드 작업으로 텍스트 추가 수행
