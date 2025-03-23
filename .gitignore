@@ -1,4 +1,6 @@
 .idea
+repomix-output.txt
+
 # Built application files
 *.apk
 *.aar
