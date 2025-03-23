@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">AIMask</string>
-
+    <string name="accessibility_service_description">스크린샷 OCR 및 AI 자동입력을 위한 접근성 서비스입니다. 현재 포커스된 입력 필드를 감지하고 AI 응답을 자동으로 입력합니다.</string>
 </resources>

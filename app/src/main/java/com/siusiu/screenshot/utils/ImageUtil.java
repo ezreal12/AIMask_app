@@ -1,6 +1,3 @@
-/*
- * 4. ImageUtil.java - 이미지 처리 유틸리티
- */
 package com.siusiu.screenshot.utils;
 
 import android.content.Context;

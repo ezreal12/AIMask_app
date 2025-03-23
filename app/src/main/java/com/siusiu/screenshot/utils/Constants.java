@@ -1,6 +1,3 @@
-/*
- * 1. Constants.java - 앱 전체에서 사용되는 상수 정의
- */
 package com.siusiu.screenshot.utils;
 
 public class Constants {

@@ -1,6 +1,3 @@
-/*
- * 3. StorageUtil.java - 저장소 관리 유틸리티
- */
 package com.siusiu.screenshot.utils;
 
 import android.content.Context;

@@ -1,6 +1,3 @@
-/*
- * 2. LogUtil.java - 로깅 유틸리티
- */
 package com.siusiu.screenshot.utils;
 
 import android.util.Log;
