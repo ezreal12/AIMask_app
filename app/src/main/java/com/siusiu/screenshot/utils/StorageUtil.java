@@ -17,6 +17,7 @@ import java.util.Date;
 import java.util.Locale;
 
 public class StorageUtil {
+    private static final String TAG = "StorageUtil";
     private static Context sAppContext;
 
     /**
@@ -104,37 +105,43 @@ public class StorageUtil {
     }
 
     /**
-     * 스크린샷 저장 (내부 저장소)
-     * @param bitmap 저장할 비트맵 이미지
-     * @return 저장된 파일 경로
-     */
-    public static File saveScreenshot(Bitmap bitmap) {
-        File screenshotDir = getScreenshotDirectory();
-        if (screenshotDir == null) {
-            LogUtil.e("Screenshot directory is null");
-            return null;
-        }
-
-        String timeStamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(new Date());
-        String fileName = Constants.SCREENSHOT_FILE_PREFIX + timeStamp + Constants.SCREENSHOT_FILE_EXTENSION;
-        File file = new File(screenshotDir, fileName);
-
-        try {
-            FileOutputStream fos = new FileOutputStream(file);
-            bitmap.compress(Bitmap.CompressFormat.PNG, Constants.SCREENSHOT_QUALITY, fos);
-            fos.flush();
-            fos.close();
-
-            // 미디어 스캐너에 파일 등록
-            scanFile(file);
-
-            LogUtil.d("Screenshot saved: " + file.getAbsolutePath());
-            return file;
-        } catch (IOException e) {
-            LogUtil.e("Failed to save screenshot", e);
-            return null;
-        }
+ * 스크린샷 저장 (내부 저장소)
+ * @param bitmap 저장할 비트맵 이미지
+ * @return 저장된 파일 경로
+ */
+public static File saveScreenshot(Bitmap bitmap) {
+    File screenshotDir = getScreenshotDirectory();
+    if (screenshotDir == null) {
+        LogUtil.e(TAG, "Screenshot directory is null");
+        return null;
     }
+    
+    LogUtil.d(TAG, "스크린샷 디렉토리: " + screenshotDir.getAbsolutePath());
+    LogUtil.d(TAG, "디렉토리 존재 여부: " + screenshotDir.exists());
+    LogUtil.d(TAG, "디렉토리 쓰기 가능 여부: " + screenshotDir.canWrite());
+
+    String timeStamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(new Date());
+    String fileName = Constants.SCREENSHOT_FILE_PREFIX + timeStamp + Constants.SCREENSHOT_FILE_EXTENSION;
+    File file = new File(screenshotDir, fileName);
+    
+    LogUtil.d(TAG, "스크린샷 파일 경로: " + file.getAbsolutePath());
+
+    try {
+        FileOutputStream fos = new FileOutputStream(file);
+        bitmap.compress(Bitmap.CompressFormat.PNG, Constants.SCREENSHOT_QUALITY, fos);
+        fos.flush();
+        fos.close();
+
+        // 미디어 스캐너에 파일 등록
+        scanFile(file);
+
+        LogUtil.d(TAG, "Screenshot saved: " + file.getAbsolutePath());
+        return file;
+    } catch (IOException e) {
+        LogUtil.e(TAG, "Failed to save screenshot: " + e.getMessage(), e);
+        return null;
+    }
+}
 
     /**
      * 임시 파일 생성

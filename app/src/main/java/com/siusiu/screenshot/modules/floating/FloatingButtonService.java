@@ -9,6 +9,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
+import android.graphics.Bitmap;
 import android.os.Binder;
 import android.os.Build;
 import android.os.Handler;
@@ -22,8 +23,12 @@ import com.siusiu.screenshot.MainActivity;
 import com.siusiu.screenshot.R;
 import com.siusiu.screenshot.modules.input.AutoInputService;
 import com.siusiu.screenshot.modules.network.APIClient;
+import com.siusiu.screenshot.modules.ocr.TextExtractionUtil;
+import com.siusiu.screenshot.modules.screenshot.ScreenshotManager;
 import com.siusiu.screenshot.utils.Constants;
 import com.siusiu.screenshot.utils.LogUtil;
+
+import java.io.File;
 
 /**
  * 플로팅 버튼을 화면에 표시하는 서비스
@@ -48,19 +53,31 @@ public class FloatingButtonService extends Service implements ButtonLayoutManage
 
     // API 클라이언트
     private APIClient mApiClient;
-
-    // 테스트 입력 텍스트
-    private static final String TEST_PROMPT = "다음 텍스트를 최대한 간결하게 요약해주세요: " +
-            "오늘 회의에서는 신규 프로젝트의 진행 상황을 검토했습니다. 개발팀은 기본 기능 구현을 완료했으나 " +
-            "몇 가지 UI 개선이 필요하다고 보고했습니다. 마케팅팀은 출시 일정이 다음 달로 예정되어 있으며, " +
-            "프로모션 준비가 진행 중이라고 밝혔습니다. 모든 부서는 예산 내에서 작업을 진행하고 있으며, " +
-            "다음 회의는 2주 후로 예정되어 있습니다.";
+    
+    // 스크린샷 매니저
+    private ScreenshotManager mScreenshotManager;
+    
+    // 텍스트 추출 유틸리티
+    private TextExtractionUtil mTextExtractionUtil;
+    
+    // 미디어 프로젝션 권한 요청 리스너
+    private OnRequestMediaProjectionListener mMediaProjectionListener;
+    
+    // 미디어 프로젝션 권한 획득 여부
+    private boolean mHasMediaProjectionPermission = false;
 
     /**
      * 스크린샷 요청 리스너 인터페이스
      */
     public interface OnScreenshotRequestListener {
         void onScreenshotRequested();
+    }
+    
+    /**
+     * 미디어 프로젝션 권한 요청 리스너 인터페이스
+     */
+    public interface OnRequestMediaProjectionListener {
+        void onRequestMediaProjection();
     }
 
     /**
@@ -86,6 +103,12 @@ public class FloatingButtonService extends Service implements ButtonLayoutManage
 
         // API 클라이언트 초기화
         mApiClient = APIClient.getInstance();
+        
+        // 스크린샷 매니저 초기화
+        mScreenshotManager = new ScreenshotManager(this);
+        
+        // 텍스트 추출 유틸리티 초기화
+        mTextExtractionUtil = TextExtractionUtil.getInstance(this);
     }
 
     @Override
@@ -156,6 +179,16 @@ public class FloatingButtonService extends Service implements ButtonLayoutManage
             mButtonLayoutManager.cleanup();
             mButtonLayoutManager = null;
         }
+        
+        // 스크린샷 매니저 정리
+        if (mScreenshotManager != null) {
+            mScreenshotManager.release();
+        }
+        
+        // 텍스트 추출 유틸리티 정리
+        if (mTextExtractionUtil != null) {
+            mTextExtractionUtil.cleanup();
+        }
 
         super.onDestroy();
     }
@@ -168,48 +201,112 @@ public class FloatingButtonService extends Service implements ButtonLayoutManage
         LogUtil.d(TAG, "Floating button clicked");
 
         // 버튼 클릭 피드백
-        showToast("LLM 요청 처리 중...");
+        showToast("준비 중...");
 
-        // 약간의 지연 후 LLM 요청 처리 실행 (포커스 회복 위해)
-        mMainHandler.postDelayed(() -> {
-            processLlmRequest();
-        }, 100); // 짧은 지연으로 UI 스레드 처리 완료 대기
+        // 미디어 프로젝션 권한이 있는지 확인
+        if (!mHasMediaProjectionPermission) {
+            LogUtil.d(TAG, "미디어 프로젝션 권한 필요");
+            // 미디어 프로젝션 권한 요청
+            if (mMediaProjectionListener != null) {
+                showToast("화면 캡처 권한이 필요합니다");
+                mMediaProjectionListener.onRequestMediaProjection();
+            } else {
+                showToast("화면 캡처 권한을 요청할 수 없습니다");
+                LogUtil.e(TAG, "미디어 프로젝션 권한 리스너가 설정되지 않음");
+            }
+            return;
+        }
+        
+        // 권한이 있으면 스크린샷 촬영
+        mMainHandler.postDelayed(this::captureScreenAndProcess, 100);
     }
-
+    
     /**
-     * LLM 요청 처리 및 자동 입력 실행
+     * 스크린샷 촬영 및 처리
      */
-    private void processLlmRequest() {
+    private void captureScreenAndProcess() {
+        // 스크린샷을 찍기 전에 사용자에게 알림
+        showToast("스크린샷 촬영 중...");
+        
+        // 스크린샷 촬영
+        mScreenshotManager.takeScreenshot(new ScreenshotManager.ScreenshotCallback() {
+            @Override
+            public void onSuccess(Bitmap screenshot, File screenshotFile) {
+                LogUtil.d(TAG, "스크린샷 촬영 성공");
+                showToast("OCR 처리 중...");
+                
+                // OCR 처리
+                mTextExtractionUtil.extractTextFromImage(screenshot, new TextExtractionUtil.TextExtractionCallback() {
+                    @Override
+                    public void onTextExtracted(String extractedText) {
+                        LogUtil.d(TAG, "텍스트 추출 성공: " + extractedText.substring(0, Math.min(100, extractedText.length())) + "...");
+                        
+                        if (extractedText.isEmpty()) {
+                            showToast("추출된 텍스트가 없습니다");
+                            return;
+                        }
+                        
+                        showToast("LLM 처리 중...");
+                        
+                        // LLM 처리
+                        processWithLLM(extractedText);
+                    }
+                    
+                    @Override
+                    public void onExtractionFailed(String errorMessage) {
+                        LogUtil.e(TAG, "텍스트 추출 실패: " + errorMessage);
+                        showToast("텍스트 추출 실패: " + errorMessage);
+                        
+                        // 실패 시 스크린샷 리스너로 폴백
+                        if (mScreenshotListener != null) {
+                            mScreenshotListener.onScreenshotRequested();
+                        }
+                    }
+                });
+            }
+            
+            @Override
+            public void onFailure(String errorMessage) {
+                LogUtil.e(TAG, "스크린샷 촬영 실패: " + errorMessage);
+                showToast("스크린샷 촬영 실패: " + errorMessage);
+                
+                // 실패 시 스크린샷 리스너로 폴백
+                if (mScreenshotListener != null) {
+                    mScreenshotListener.onScreenshotRequested();
+                }
+            }
+        });
+    }
+    
+    /**
+     * LLM으로 텍스트 처리
+     * @param extractedText 추출된 텍스트
+     */
+    private void processWithLLM(String extractedText) {
         // 자동 입력 서비스 인스턴스 얻기
         mAutoInputService = AutoInputService.getInstance();
-
+        
         // 자동 입력 서비스 실행 중인지 확인
         if (mAutoInputService == null || !mAutoInputService.isRunning()) {
             showToast("자동 입력 서비스가 실행 중이 아닙니다");
             LogUtil.e(TAG, "자동 입력 서비스가 실행 중이 아닙니다");
-
-            // 스크린샷 리스너가 설정되어 있으면 대체 동작으로 스크린샷 요청
-            if (mScreenshotListener != null) {
-                mScreenshotListener.onScreenshotRequested();
-                showToast("자동 입력 서비스가 실행 중이 아니어서 스크린샷 모드로 전환됩니다");
-            }
             return;
         }
-
+        
         // API 클라이언트가 초기화되지 않았으면 초기화
         if (mApiClient == null) {
             mApiClient = APIClient.getInstance();
         }
-
+        
         // LLM API 호출
         showToast("LLM 요청 전송 중...");
-        LogUtil.d(TAG, "LLM 요청 전송: " + TEST_PROMPT);
-
-        mApiClient.processExtractedText(TEST_PROMPT, new APIClient.APICallback() {
+        LogUtil.d(TAG, "LLM 요청 전송 중...");
+        
+        mApiClient.processExtractedText(extractedText, new APIClient.APICallback() {
             @Override
             public void onSuccess(String response) {
                 LogUtil.d(TAG, "LLM 응답 수신: " + response);
-
+                
                 // 응답 텍스트를 자동 입력 서비스에 전달
                 mAutoInputService.inputText(response, new AutoInputService.AutoInputCallback() {
                     @Override
@@ -217,7 +314,7 @@ public class FloatingButtonService extends Service implements ButtonLayoutManage
                         showToast("AI 응답이 입력되었습니다");
                         LogUtil.d(TAG, "자동 입력 성공: " + text);
                     }
-
+                    
                     @Override
                     public void onInputFailure(String errorMessage) {
                         showToast("입력 실패: " + errorMessage);
@@ -225,12 +322,12 @@ public class FloatingButtonService extends Service implements ButtonLayoutManage
                     }
                 });
             }
-
+            
             @Override
             public void onFailure(String errorMessage) {
                 showToast("LLM API 오류: " + errorMessage);
                 LogUtil.e(TAG, "LLM API 오류: " + errorMessage);
-
+                
                 // 오류 발생 시 스크린샷 리스너로 폴백
                 if (mScreenshotListener != null) {
                     mMainHandler.post(() -> {
@@ -256,6 +353,48 @@ public class FloatingButtonService extends Service implements ButtonLayoutManage
      */
     public void setOnScreenshotRequestListener(OnScreenshotRequestListener listener) {
         mScreenshotListener = listener;
+    }
+    
+    /**
+     * 미디어 프로젝션 권한 요청 리스너 설정
+     * @param listener 리스너
+     */
+    public void setOnRequestMediaProjectionListener(OnRequestMediaProjectionListener listener) {
+        mMediaProjectionListener = listener;
+    }
+    
+    /**
+     * 미디어 프로젝션 권한 결과 처리
+     * @param resultCode 결과 코드
+     * @param data 인텐트 데이터
+     * @return 성공 여부
+     */
+    public boolean handleMediaProjectionResult(int resultCode, Intent data) {
+        boolean result = mScreenshotManager.handlePermissionResult(resultCode, data);
+        
+        if (result) {
+            // 권한 획득 성공 표시
+            mHasMediaProjectionPermission = true;
+            LogUtil.d(TAG, "미디어 프로젝션 권한 획득 성공");
+            showToast("화면 캡처 권한 획득 성공");
+            
+            // 권한 획득 성공 시 스크린샷 촬영
+            mMainHandler.postDelayed(this::captureScreenAndProcess, 500);
+        } else {
+            mHasMediaProjectionPermission = false;
+            showToast("미디어 프로젝션 권한을 얻지 못했습니다");
+            LogUtil.e(TAG, "미디어 프로젝션 권한 획득 실패");
+        }
+        
+        return result;
+    }
+    
+    /**
+     * 미디어 프로젝션 요청 인텐트 생성
+     * @return 인텐트
+     */
+    public Intent createScreenCaptureIntent() {
+        return mScreenshotManager.createScreenCaptureIntent();
     }
 
     /**

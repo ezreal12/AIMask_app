@@ -1,27 +1,83 @@
 package com.siusiu.screenshot;
 
+import android.app.Activity;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.ServiceConnection;
+import android.media.projection.MediaProjectionManager;
 import android.os.Bundle;
+import android.os.IBinder;
+import android.provider.Settings;
 import android.view.View;
 import android.widget.Button;
+import android.widget.Toast;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
 
+import com.siusiu.screenshot.modules.floating.FloatingButtonService;
+import com.siusiu.screenshot.modules.input.AutoInputService;
 import com.siusiu.screenshot.test.TestAutoInputActivity;
 import com.siusiu.screenshot.test.TestFloatingButtonActivity;
 import com.siusiu.screenshot.utils.Constants;
+import com.siusiu.screenshot.utils.ImageUtil;
 import com.siusiu.screenshot.utils.LogUtil;
+import com.siusiu.screenshot.utils.StorageUtil;
 
 /**
  * 앱의 메인 액티비티
  * 앱의 진입점 및 메인 인터페이스 제공
  */
-public class MainActivity extends AppCompatActivity {
+public class MainActivity extends AppCompatActivity implements FloatingButtonService.OnRequestMediaProjectionListener {
     private static final String TAG = "MainActivity";
-
+    private static final int MEDIA_PROJECTION_REQUEST_CODE = 1000;
+    
     // 디버그 모드에서만 표시되는 테스트 버튼
     private Button btnTestAutoInput;
     private Button btnTestFloatingButton;
+    private Button btnStartService;
+    
+    // 서비스 관련 변수
+    private FloatingButtonService mFloatingButtonService;
+    private boolean mIsBound = false;
+    private boolean mServiceStarted = false;  // 서비스 시작 여부 추적
+    
+    // 미디어 프로젝션 결과 처리기
+    private ActivityResultLauncher<Intent> mMediaProjectionLauncher;
+    
+    /**
+     * 서비스 연결을 관리하는 ServiceConnection 구현
+     */
+    private ServiceConnection mServiceConnection = new ServiceConnection() {
+        @Override
+        public void onServiceConnected(ComponentName name, IBinder service) {
+            LogUtil.d(TAG, "FloatingButtonService 연결됨");
+            
+            FloatingButtonService.LocalBinder binder =
+                    (FloatingButtonService.LocalBinder) service;
+            mFloatingButtonService = binder.getService();
+            
+            // 중요: 미디어 프로젝션 리스너 설정
+            mFloatingButtonService.setOnRequestMediaProjectionListener(MainActivity.this);
+            mIsBound = true;
+            
+            Toast.makeText(MainActivity.this, 
+                    "플로팅 버튼 서비스가 연결되었습니다", Toast.LENGTH_SHORT).show();
+        }
+        
+        @Override
+        public void onServiceDisconnected(ComponentName name) {
+            LogUtil.d(TAG, "FloatingButtonService 연결 해제됨");
+            mFloatingButtonService = null;
+            mIsBound = false;
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -29,12 +85,35 @@ public class MainActivity extends AppCompatActivity {
         setContentView(R.layout.activity_main);
 
         LogUtil.i(TAG, "MainActivity 생성됨");
+        
+        // 유틸리티 초기화
+        initializeUtils();
 
         // 뷰 초기화
         initViews();
 
         // 디버그 모드에 따른 테스트 버튼 표시 여부 설정
         setupDebugFeatures();
+        
+        // 미디어 프로젝션 결과 처리기 등록
+        registerMediaProjectionLauncher();
+        
+        // 기본 시작 로직
+        checkAndStartService();
+    }
+    
+    /**
+     * 유틸리티 초기화
+     */
+    private void initializeUtils() {
+        // LogUtil 초기화
+        LogUtil.setLogLevel(Constants.DEFAULT_LOG_LEVEL);
+        
+        // ImageUtil 초기화
+        ImageUtil.init(getApplicationContext());
+        
+        // StorageUtil 초기화
+        StorageUtil.init(getApplicationContext());
     }
 
     /**
@@ -44,8 +123,119 @@ public class MainActivity extends AppCompatActivity {
         // 테스트 버튼 초기화
         btnTestAutoInput = findViewById(R.id.btnTestAutoInput);
         btnTestFloatingButton = findViewById(R.id.btnTestFloatingButton);
-
-        // 여기에 다른 뷰 초기화 코드 추가
+        btnStartService = findViewById(R.id.btnStartService);
+        
+        // 서비스 시작 버튼 설정
+        if (btnStartService != null) {
+            btnStartService.setOnClickListener(v -> startFloatingButtonService());
+        }
+    }
+    
+    /**
+     * 미디어 프로젝션 결과 처리기 등록
+     */
+    private void registerMediaProjectionLauncher() {
+        mMediaProjectionLauncher = registerForActivityResult(
+                new ActivityResultContracts.StartActivityForResult(),
+                result -> {
+                    if (result.getResultCode() == Activity.RESULT_OK && result.getData() != null) {
+                        LogUtil.d(TAG, "미디어 프로젝션 권한 획득 성공");
+                        if (mFloatingButtonService != null) {
+                            mFloatingButtonService.handleMediaProjectionResult(result.getResultCode(), result.getData());
+                        } else {
+                            LogUtil.e(TAG, "FloatingButtonService가 null입니다 - 서비스를 재시작해주세요");
+                            Toast.makeText(this, "서비스가 연결되지 않았습니다. 앱을 재시작해주세요.", Toast.LENGTH_LONG).show();
+                        }
+                    } else {
+                        LogUtil.e(TAG, "미디어 프로젝션 권한 획득 실패");
+                        Toast.makeText(this, "화면 캡처 권한이 거부되었습니다", Toast.LENGTH_SHORT).show();
+                    }
+                });
+    }
+    
+    /**
+     * 플로팅 버튼 서비스 필요한 권한 확인 및 시작
+     */
+    private void checkAndStartService() {
+        // 접근성 서비스 실행 여부 확인
+        boolean isAutoInputServiceEnabled = AutoInputService.isServiceEnabled(this);
+        
+        if (!isAutoInputServiceEnabled) {
+            Toast.makeText(this, "자동 입력 서비스를 활성화해주세요", Toast.LENGTH_LONG).show();
+            openAccessibilitySettings();
+            return;
+        }
+        
+        // 오버레이 권한 확인
+        if (!Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "화면 오버레이 권한이 필요합니다", Toast.LENGTH_LONG).show();
+            openOverlaySettings();
+            return;
+        }
+        
+        // 저장소 권한 확인
+        if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this,
+                    new String[]{android.Manifest.permission.WRITE_EXTERNAL_STORAGE},
+                    100);
+            return;
+        }
+        
+        // 모든 권한이 있으면 서비스 시작
+        startFloatingButtonService();
+    }
+    
+    /**
+     * 접근성 설정 화면 열기
+     */
+    private void openAccessibilitySettings() {
+        Intent intent = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
+        startActivity(intent);
+    }
+    
+    /**
+     * 오버레이 설정 화면 열기
+     */
+    private void openOverlaySettings() {
+        Intent intent = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION);
+        startActivity(intent);
+    }
+    
+    /**
+     * 플로팅 버튼 서비스 시작
+     */
+    private void startFloatingButtonService() {
+        LogUtil.d(TAG, "플로팅 버튼 서비스 시작 시도");
+        
+        // 서비스가 이미 바인딩되어 있는지 확인
+        if (mIsBound && mFloatingButtonService != null) {
+            LogUtil.d(TAG, "서비스가 이미 바인딩되어 있습니다");
+            Toast.makeText(this, "서비스가 이미 실행 중입니다", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        
+        // 서비스 시작
+        Intent intent = new Intent(this, FloatingButtonService.class);
+        
+        // 서비스가 아직 시작되지 않았으면 시작
+        if (!mServiceStarted) {
+            LogUtil.d(TAG, "서비스 시작");
+            startService(intent);
+            mServiceStarted = true;
+        }
+        
+        // 서비스 바인딩
+        LogUtil.d(TAG, "서비스 바인딩 시도");
+        boolean bindSuccess = bindService(intent, mServiceConnection, Context.BIND_AUTO_CREATE);
+        
+        if (bindSuccess) {
+            LogUtil.d(TAG, "서비스 바인딩 성공");
+            Toast.makeText(this, "플로팅 버튼 서비스 바인딩 중...", Toast.LENGTH_SHORT).show();
+        } else {
+            LogUtil.e(TAG, "서비스 바인딩 실패");
+            Toast.makeText(this, "서비스 바인딩에 실패했습니다", Toast.LENGTH_SHORT).show();
+        }
     }
 
     /**
@@ -74,11 +264,45 @@ public class MainActivity extends AppCompatActivity {
             btnTestFloatingButton.setVisibility(View.GONE);
         }
     }
-
+    
+    /**
+     * 미디어 프로젝션 권한 요청 (OnRequestMediaProjectionListener 구현)
+     */
+    @Override
+    public void onRequestMediaProjection() {
+        LogUtil.d(TAG, "미디어 프로젝션 권한 요청");
+        
+        if (mFloatingButtonService == null) {
+            LogUtil.e(TAG, "FloatingButtonService가 바인딩되지 않았습니다");
+            Toast.makeText(this, "서비스가 연결되지 않았습니다. 서비스를 다시 시작해주세요.", Toast.LENGTH_SHORT).show();
+            
+            // 서비스 재연결 시도
+            startFloatingButtonService();
+            return;
+        }
+        
+        // 미디어 프로젝션 매니저 초기화
+        MediaProjectionManager projectionManager =
+                (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+        
+        // 미디어 프로젝션 요청 인텐트
+        Intent intent = projectionManager.createScreenCaptureIntent();
+        
+        // 결과 처리기로 권한 요청
+        mMediaProjectionLauncher.launch(intent);
+    }
+    
     @Override
     protected void onResume() {
         super.onResume();
         LogUtil.d(TAG, "MainActivity 화면에 표시됨");
+        
+        // 액티비티가 재개될 때 서비스 연결 상태 확인
+        if (mServiceStarted && !mIsBound) {
+            LogUtil.d(TAG, "서비스가 시작되었지만 바인딩되지 않음 - 재바인딩 시도");
+            Intent intent = new Intent(this, FloatingButtonService.class);
+            bindService(intent, mServiceConnection, Context.BIND_AUTO_CREATE);
+        }
     }
 
     @Override
@@ -89,7 +313,15 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
-        super.onDestroy();
         LogUtil.d(TAG, "MainActivity 종료됨");
+        
+        // 서비스 연결 해제
+        if (mIsBound) {
+            LogUtil.d(TAG, "서비스 바인딩 해제");
+            unbindService(mServiceConnection);
+            mIsBound = false;
+        }
+        
+        super.onDestroy();
     }
 }

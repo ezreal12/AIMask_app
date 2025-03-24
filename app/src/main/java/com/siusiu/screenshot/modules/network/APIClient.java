@@ -21,19 +21,30 @@ import java.util.concurrent.Executors;
  */
 public class APIClient {
     private static final String TAG = "APIClient";
-
+    
+    // 시스템 프롬프트
+    private static final String SYSTEM_PROMPT = 
+            "당신은 스크린샷에서 추출한 텍스트를 분석하고 요약하는 도우미입니다. " +
+            "사용자의 화면에서 OCR로 추출된 텍스트를 받아, 다음과 같이 처리해주세요:\n\n" +
+            "1. 추출된 텍스트의 주요 내용을 간결하게 요약해주세요.\n" +
+            "2. 내용에 질문이 있다면 답변해주세요.\n" +
+            "3. 내용이 메시지나 채팅이라면 적절한 응답을 생성해주세요.\n" +
+            "4. 읽기 어렵거나 잘린 부분이 있을 수 있으니 문맥을 파악하여 대응해주세요.\n" +
+            "5. 간결하고 명확하게 응답해주세요. 너무 길거나 상세한 설명은 피해주세요.\n\n" +
+            "추출된 텍스트가 특별한 지시사항 없이 단순한 내용이라면, '이 텍스트는 [주제]에 관한 내용입니다'와 같이 간단히 요약만 해주세요.";
+    
     // 싱글톤 인스턴스
     private static APIClient sInstance;
-
+    
     // 네트워크 클라이언트
     private final NetworkClient mNetworkClient;
-
+    
     // Ollama API 서비스
     private final OllamaApiService mOllamaApiService;
-
+    
     // 백그라운드 스레드 실행기
     private final Executor mExecutor;
-
+    
     /**
      * API 호출 결과 콜백 인터페이스
      */
@@ -43,14 +54,14 @@ public class APIClient {
          * @param response 응답 데이터
          */
         void onSuccess(String response);
-
+        
         /**
          * API 호출 실패 시 호출
          * @param errorMessage 오류 메시지
          */
         void onFailure(String errorMessage);
     }
-
+    
     /**
      * 싱글톤 인스턴스를 반환합니다.
      */
@@ -60,7 +71,7 @@ public class APIClient {
         }
         return sInstance;
     }
-
+    
     /**
      * 생성자
      */
@@ -69,7 +80,7 @@ public class APIClient {
         mOllamaApiService = OllamaApiService.getInstance();
         mExecutor = Executors.newCachedThreadPool();
     }
-
+    
     /**
      * 스크린샷에서 추출한 텍스트를 LLM 서버로 전송합니다.
      *
@@ -81,17 +92,17 @@ public class APIClient {
             try {
                 // LLM 요청 구성
                 String model = "llama3"; // 기본 모델 이름
-                String system = "당신은 유용한 어시스턴트입니다. 주어진 텍스트를 분석하고 적절한 응답을 제공하세요.";
-
+                String system = SYSTEM_PROMPT;
+                
                 // 옵션 설정
                 Map<String, Object> options = new HashMap<>();
                 options.put("temperature", 0.7);
                 options.put("top_p", 0.9);
                 options.put("max_tokens", 1000);
-
+                
                 // API 호출
                 String response = mOllamaApiService.generateCompletion(model, extractedText, system, options);
-
+                
                 if (response != null) {
                     // 응답 파싱
                     String parsedResponse = parseResponse(response);
@@ -101,7 +112,7 @@ public class APIClient {
                 }
             } catch (Exception e) {
                 LogUtil.e(TAG, "LLM API 호출 오류: " + e.getMessage(), e);
-
+                
                 // 오류 메시지 생성 (사용자 친화적인 메시지)
                 String errorMessage;
                 if (e.getMessage() != null && e.getMessage().contains("network security policy")) {
@@ -111,12 +122,12 @@ public class APIClient {
                 } else {
                     errorMessage = "네트워크 연결에 실패했습니다: " + e.getMessage();
                 }
-
+                
                 callback.onFailure(errorMessage);
             }
         });
     }
-
+    
     /**
      * 챗 형식으로 텍스트를 처리합니다.
      *
@@ -130,23 +141,23 @@ public class APIClient {
                 Map<String, Object> userMsg = new HashMap<>();
                 userMsg.put("role", "user");
                 userMsg.put("content", userMessage);
-
+                
                 Map<String, Object> systemMsg = new HashMap<>();
                 systemMsg.put("role", "system");
-                systemMsg.put("content", "당신은 유용한 어시스턴트입니다. 사용자의 요청에 명확하고 간결하게 응답하세요.");
-
+                systemMsg.put("content", SYSTEM_PROMPT);
+                
                 // 메시지 리스트 생성
                 java.util.List<Map<String, Object>> messages = new java.util.ArrayList<>();
                 messages.add(systemMsg);
                 messages.add(userMsg);
-
+                
                 // 옵션 설정
                 Map<String, Object> options = new HashMap<>();
                 options.put("temperature", 0.7);
-
+                
                 // API 호출
                 String response = mOllamaApiService.generateChatCompletion("llama3", messages, options);
-
+                
                 if (response != null) {
                     // 응답 파싱
                     String parsedResponse = parseChatResponse(response);
@@ -160,7 +171,7 @@ public class APIClient {
             }
         });
     }
-
+    
     /**
      * API 응답을 파싱합니다.
      *
@@ -180,7 +191,7 @@ public class APIClient {
             return jsonResponse;
         }
     }
-
+    
     /**
      * 채팅 API 응답을 파싱합니다.
      *

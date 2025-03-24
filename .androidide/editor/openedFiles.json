@@ -1,0 +1,65 @@
+{
+  "allFiles": [
+    {
+      "file": "/storage/emulated/0/AndroidIDEProjects/AIMask/app/src/main/java/com/siusiu/screenshot/modules/floating/FloatingButtonService.java",
+      "selection": {
+        "end": {
+          "column": 1,
+          "index": 13208,
+          "line": 427
+        },
+        "start": {
+          "column": 1,
+          "index": 13208,
+          "line": 427
+        }
+      }
+    },
+    {
+      "file": "/storage/emulated/0/AndroidIDEProjects/AIMask/app/src/main/java/com/siusiu/screenshot/modules/screenshot/ScreenshotManager.java",
+      "selection": {
+        "end": {
+          "column": 1,
+          "index": 7594,
+          "line": 212
+        },
+        "start": {
+          "column": 1,
+          "index": 7594,
+          "line": 212
+        }
+      }
+    },
+    {
+      "file": "/storage/emulated/0/AndroidIDEProjects/AIMask/app/src/main/java/com/siusiu/screenshot/modules/screenshot/MediaProjectionHandler.java",
+      "selection": {
+        "end": {
+          "column": 1,
+          "index": 4708,
+          "line": 155
+        },
+        "start": {
+          "column": 1,
+          "index": 4708,
+          "line": 155
+        }
+      }
+    },
+    {
+      "file": "/storage/emulated/0/AndroidIDEProjects/AIMask/app/src/main/java/com/siusiu/screenshot/MainActivity.java",
+      "selection": {
+        "end": {
+          "column": 1,
+          "index": 10792,
+          "line": 326
+        },
+        "start": {
+          "column": 1,
+          "index": 10792,
+          "line": 326
+        }
+      }
+    }
+  ],
+  "selectedFile": "/storage/emulated/0/AndroidIDEProjects/AIMask/app/src/main/java/com/siusiu/screenshot/MainActivity.java"
+}
