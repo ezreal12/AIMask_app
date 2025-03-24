@@ -81,4 +81,8 @@ public class Constants {
 
     // 서버 연결 상태 확인 URL
     public static final String API_TEST_URL = "http://125.246.247.248:11434/api/version";
+    // OCR 언어 설정
+    public static final String OCR_LANGUAGE_KOREAN = "ko";
+    public static final String OCR_LANGUAGE_ENGLISH = "en";
+    public static final String OCR_LANGUAGE_DEFAULT = OCR_LANGUAGE_KOREAN; // 기본 언어 설정
 }

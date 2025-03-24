@@ -6,6 +6,8 @@ import android.graphics.Bitmap;
 import com.siusiu.screenshot.utils.LogUtil;
 
 import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * 텍스트 추출 유틸리티 클래스
@@ -108,7 +110,7 @@ public class TextExtractionUtil {
             }
         });
     }
-    
+
     /**
      * 추출된 텍스트 후처리
      * @param text 원본 추출 텍스트
@@ -118,14 +120,28 @@ public class TextExtractionUtil {
         if (text == null || text.isEmpty()) {
             return "";
         }
-        
+
+        // 중복 텍스트 제거 (라틴 문자 인식기와 한국어 인식기가 같은 텍스트를 인식할 수 있음)
+        String[] lines = text.split("\n");
+        List<String> uniqueLines = new ArrayList<>();
+
+        for (String line : lines) {
+            String trimmedLine = line.trim();
+            if (!trimmedLine.isEmpty() && !uniqueLines.contains(trimmedLine)) {
+                uniqueLines.add(trimmedLine);
+            }
+        }
+
+        // 라인 결합
+        StringBuilder processed = new StringBuilder();
+        for (String line : uniqueLines) {
+            processed.append(line).append("\n");
+        }
+
         // 여러 줄의 공백 제거
-        String processed = text.replaceAll("\\n\\s*\\n", "\n");
-        
-        // 불필요한 특수 문자 제거 또는 대체
-        processed = processed.replaceAll("\\s+", " ").trim();
-        
-        return processed;
+        String result = processed.toString().replaceAll("\\n\\s*\\n", "\n").trim();
+
+        return result;
     }
     
     /**
