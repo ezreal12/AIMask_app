@@ -6,6 +6,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
+import android.media.projection.MediaProjectionManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -32,7 +33,8 @@ import com.siusiu.screenshot.utils.LogUtil;
  * 플로팅 버튼 테스트 액티비티
  */
 public class TestFloatingButtonActivity extends AppCompatActivity
-        implements FloatingButtonService.OnScreenshotRequestListener {
+        implements FloatingButtonService.OnScreenshotRequestListener,
+        FloatingButtonService.OnRequestMediaProjectionListener {
     private static final String TAG = "TestFloatingButton";
     private static final int OVERLAY_PERMISSION_REQUEST_CODE = 1000;
 
@@ -65,6 +67,20 @@ public class TestFloatingButtonActivity extends AppCompatActivity
             result -> updateAutoInputServiceStatus()
     );
 
+    // 미디어 프로젝션 권한 요청 결과 처리
+    private ActivityResultLauncher<Intent> mediaProjectionLauncher = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(),
+            result -> {
+                if (result.getResultCode() == RESULT_OK && result.getData() != null) {
+                    if (mFloatingButtonService != null) {
+                        mFloatingButtonService.handleMediaProjectionResult(result.getResultCode(), result.getData());
+                    }
+                } else {
+                    Toast.makeText(this, "화면 캡처 권한이 거부되었습니다", Toast.LENGTH_SHORT).show();
+                }
+            }
+    );
+
     /**
      * 서비스 연결을 관리하는 ServiceConnection 구현
      */
@@ -75,6 +91,8 @@ public class TestFloatingButtonActivity extends AppCompatActivity
                     (FloatingButtonService.LocalBinder) service;
             mFloatingButtonService = binder.getService();
             mFloatingButtonService.setOnScreenshotRequestListener(TestFloatingButtonActivity.this);
+            // 미디어 프로젝션 리스너도 설정
+            mFloatingButtonService.setOnRequestMediaProjectionListener(TestFloatingButtonActivity.this);
             mIsBound = true;
 
             updateUIState();
@@ -287,6 +305,20 @@ public class TestFloatingButtonActivity extends AppCompatActivity
             Toast.makeText(this, "스크린샷 요청됨! 여기서 캡처 로직 구현", Toast.LENGTH_LONG).show();
             LogUtil.d(TAG, "Screenshot requested");
         });
+    }
+
+    /**
+     * OnRequestMediaProjectionListener 인터페이스 구현
+     */
+    @Override
+    public void onRequestMediaProjection() {
+        MediaProjectionManager projectionManager =
+                (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+
+        Intent intent = projectionManager.createScreenCaptureIntent();
+        mediaProjectionLauncher.launch(intent);
+
+        Toast.makeText(this, "화면 캡처 권한을 허용해주세요", Toast.LENGTH_SHORT).show();
     }
 
     @Override

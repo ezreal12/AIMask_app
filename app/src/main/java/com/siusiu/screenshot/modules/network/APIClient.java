@@ -1,5 +1,7 @@
 package com.siusiu.screenshot.modules.network;
 
+import android.text.TextUtils;
+
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
@@ -80,50 +82,48 @@ public class APIClient {
         mOllamaApiService = OllamaApiService.getInstance();
         mExecutor = Executors.newCachedThreadPool();
     }
-    
+
     /**
-     * 스크린샷에서 추출한 텍스트를 LLM 서버로 전송합니다.
-     *
-     * @param extractedText OCR로 추출한 텍스트
-     * @param callback 결과 콜백
+     * LLM으로 텍스트 처리
+     * @param extractedText 추출된 텍스트
      */
-    public void processExtractedText(@NonNull String extractedText, @NonNull APICallback callback) {
+    public void processExtractedText(String extractedText, APICallback callback) {
         mExecutor.execute(() -> {
             try {
                 // LLM 요청 구성
-                String model = "llama3"; // 기본 모델 이름
-                String system = SYSTEM_PROMPT;
-                
+                String model = "llama3"; // 서버의 실제 모델 이름으로 변경
+                String systemPrompt = Constants.LLM_SYSTEM_PROMPT; // Constants 클래스에 정의된 프롬프트 사용
+
                 // 옵션 설정
                 Map<String, Object> options = new HashMap<>();
                 options.put("temperature", 0.7);
                 options.put("top_p", 0.9);
                 options.put("max_tokens", 1000);
-                
+
+                LogUtil.d(TAG, "LLM 요청 전송 중. 추출된 텍스트: " + extractedText.substring(0, Math.min(100, extractedText.length())));
+
+                // 서버가 실제 설정된 주소인지 확인
+                if (TextUtils.isEmpty(Constants.API_BASE_URL) || Constants.API_BASE_URL.equals("http://125.246.247.248:11434")) {
+                    LogUtil.d(TAG, "LLM API 요청 URL: " + Constants.API_BASE_URL);
+                } else {
+                    LogUtil.w(TAG, "LLM API URL이 설정되지 않았거나 올바르지 않습니다. 확인이 필요합니다.");
+                }
+
                 // API 호출
-                String response = mOllamaApiService.generateCompletion(model, extractedText, system, options);
-                
+                String response = mOllamaApiService.generateCompletion(model, extractedText, systemPrompt, options);
+
                 if (response != null) {
                     // 응답 파싱
                     String parsedResponse = parseResponse(response);
+                    LogUtil.d(TAG, "LLM 응답 수신: " + parsedResponse.substring(0, Math.min(100, parsedResponse.length())));
                     callback.onSuccess(parsedResponse);
                 } else {
-                    callback.onFailure(Constants.ERROR_NETWORK_FAILED);
+                    LogUtil.e(TAG, "LLM 응답이 null입니다. 서버 연결을 확인하세요.");
+                    callback.onFailure("서버로부터 응답을 받지 못했습니다. 연결을 확인하세요.");
                 }
             } catch (Exception e) {
                 LogUtil.e(TAG, "LLM API 호출 오류: " + e.getMessage(), e);
-                
-                // 오류 메시지 생성 (사용자 친화적인 메시지)
-                String errorMessage;
-                if (e.getMessage() != null && e.getMessage().contains("network security policy")) {
-                    errorMessage = "네트워크 보안 정책 오류: HTTP 연결이 허용되지 않습니다. 앱 설정을 확인하세요.";
-                } else if (e.getMessage() != null && e.getMessage().contains("Failed to connect")) {
-                    errorMessage = "서버 연결 실패: 서버가 실행 중인지 확인하세요.";
-                } else {
-                    errorMessage = "네트워크 연결에 실패했습니다: " + e.getMessage();
-                }
-                
-                callback.onFailure(errorMessage);
+                callback.onFailure("API 호출 중 오류 발생: " + e.getMessage());
             }
         });
     }

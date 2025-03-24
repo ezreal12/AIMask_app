@@ -69,4 +69,16 @@ public class Constants {
     public static final String PREF_USE_INTERNAL_STORAGE = "use_internal_storage";
     public static final String PREF_OCR_LANGUAGE = "ocr_language";
     public static final String PREF_FIRST_RUN = "first_run";
+    // LLM 관련 상수 추가
+    public static final String LLM_SYSTEM_PROMPT =
+            "당신은 스크린샷에서 추출한 텍스트를 분석하고 요약하는 도우미입니다. " +
+                    "사용자의 화면에서 OCR로 추출된 텍스트를 받아, 다음과 같이 처리해주세요:\n\n" +
+                    "1. 추출된 텍스트의 주요 내용을 간결하게 요약해주세요.\n" +
+                    "2. 내용에 질문이 있다면 답변해주세요.\n" +
+                    "3. 내용이 메시지나 채팅이라면 적절한 응답을 생성해주세요.\n" +
+                    "4. 읽기 어렵거나 잘린 부분이 있을 수 있으니 문맥을 파악하여 대응해주세요.\n" +
+                    "5. 간결하고 명확하게 응답해주세요. 너무 길거나 상세한 설명은 피해주세요.";
+
+    // 서버 연결 상태 확인 URL
+    public static final String API_TEST_URL = "http://125.246.247.248:11434/api/version";
 }

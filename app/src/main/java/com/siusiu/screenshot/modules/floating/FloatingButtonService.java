@@ -1,5 +1,11 @@
 package com.siusiu.screenshot.modules.floating;
 
+import android.content.pm.ServiceInfo;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkInfo;
+import android.text.TextUtils;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -10,6 +16,10 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
 import android.graphics.Bitmap;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkInfo;
 import android.os.Binder;
 import android.os.Build;
 import android.os.Handler;
@@ -153,16 +163,18 @@ public class FloatingButtonService extends Service implements ButtonLayoutManage
         NotificationCompat.Builder builder = new NotificationCompat.Builder(this, Constants.NOTIFICATION_CHANNEL_ID)
                 .setContentTitle("스크린샷 버튼 서비스")
                 .setContentText("자동 입력 기능이 활성화되었습니다")
-                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setSmallIcon(R.drawable.ic_floating_button)
                 .setContentIntent(pendingIntent)
                 .setPriority(NotificationCompat.PRIORITY_LOW);
 
-        // Android 12 (API 31) 이상에서는 foregroundServiceType 지정
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
+        // 포그라운드 서비스 타입 설정
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(Constants.NOTIFICATION_ID, builder.build(),
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION |
+                            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+        } else {
+            startForeground(Constants.NOTIFICATION_ID, builder.build());
         }
-
-        startForeground(Constants.NOTIFICATION_ID, builder.build());
     }
 
     @Override
@@ -220,62 +232,79 @@ public class FloatingButtonService extends Service implements ButtonLayoutManage
         // 권한이 있으면 스크린샷 촬영
         mMainHandler.postDelayed(this::captureScreenAndProcess, 100);
     }
-    
+
     /**
      * 스크린샷 촬영 및 처리
      */
     private void captureScreenAndProcess() {
         // 스크린샷을 찍기 전에 사용자에게 알림
         showToast("스크린샷 촬영 중...");
-        
+
         // 스크린샷 촬영
         mScreenshotManager.takeScreenshot(new ScreenshotManager.ScreenshotCallback() {
             @Override
             public void onSuccess(Bitmap screenshot, File screenshotFile) {
-                LogUtil.d(TAG, "스크린샷 촬영 성공");
+                LogUtil.d(TAG, "스크린샷 촬영 성공: " + screenshotFile.getAbsolutePath());
                 showToast("OCR 처리 중...");
-                
+
                 // OCR 처리
                 mTextExtractionUtil.extractTextFromImage(screenshot, new TextExtractionUtil.TextExtractionCallback() {
                     @Override
                     public void onTextExtracted(String extractedText) {
-                        LogUtil.d(TAG, "텍스트 추출 성공: " + extractedText.substring(0, Math.min(100, extractedText.length())) + "...");
-                        
                         if (extractedText.isEmpty()) {
                             showToast("추출된 텍스트가 없습니다");
+                            LogUtil.w(TAG, "추출된 텍스트가 없습니다");
                             return;
                         }
-                        
+
+                        LogUtil.d(TAG, "텍스트 추출 성공: " + extractedText.substring(0, Math.min(100, extractedText.length())) + "...");
                         showToast("LLM 처리 중...");
-                        
+
+                        // 네트워크 연결 확인
+                        if (!isNetworkAvailable()) {
+                            showToast("네트워크 연결이 없습니다. 인터넷 연결을 확인하세요.");
+                            return;
+                        }
+
                         // LLM 처리
                         processWithLLM(extractedText);
                     }
-                    
+
                     @Override
                     public void onExtractionFailed(String errorMessage) {
                         LogUtil.e(TAG, "텍스트 추출 실패: " + errorMessage);
                         showToast("텍스트 추출 실패: " + errorMessage);
-                        
-                        // 실패 시 스크린샷 리스너로 폴백
-                        if (mScreenshotListener != null) {
-                            mScreenshotListener.onScreenshotRequested();
-                        }
                     }
                 });
             }
-            
+
             @Override
             public void onFailure(String errorMessage) {
                 LogUtil.e(TAG, "스크린샷 촬영 실패: " + errorMessage);
                 showToast("스크린샷 촬영 실패: " + errorMessage);
-                
-                // 실패 시 스크린샷 리스너로 폴백
-                if (mScreenshotListener != null) {
-                    mScreenshotListener.onScreenshotRequested();
-                }
             }
         });
+    }
+
+    /**
+     * 네트워크 연결 상태 확인
+     */
+    private boolean isNetworkAvailable() {
+        ConnectivityManager connectivityManager = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (connectivityManager != null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                Network network = connectivityManager.getActiveNetwork();
+                if (network != null) {
+                    NetworkCapabilities capabilities = connectivityManager.getNetworkCapabilities(network);
+                    return capabilities != null && (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR));
+                }
+            } else {
+                NetworkInfo activeNetworkInfo = connectivityManager.getActiveNetworkInfo();
+                return activeNetworkInfo != null && activeNetworkInfo.isConnected();
+            }
+        }
+        return false;
     }
     
     /**
