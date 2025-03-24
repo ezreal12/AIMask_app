@@ -84,7 +84,7 @@ public class MediaProjectionHandler {
             return false;
         }
     }
-    
+
     /**
      * 가상 디스플레이 생성
      * @param name 가상 디스플레이 이름
@@ -96,23 +96,43 @@ public class MediaProjectionHandler {
             LogUtil.e(TAG, "미디어 프로젝션이 초기화되지 않았습니다");
             return null;
         }
-        
+
+        // 표면 유효성 검사
+        if (surface == null || !surface.isValid()) {
+            LogUtil.e(TAG, "유효하지 않은 Surface입니다");
+            return null;
+        }
+
+        // 기존 가상 디스플레이 해제
+        if (mVirtualDisplay != null) {
+            try {
+                mVirtualDisplay.release();
+                mVirtualDisplay = null;
+                LogUtil.d(TAG, "기존 가상 디스플레이 해제됨");
+            } catch (Exception e) {
+                LogUtil.e(TAG, "가상 디스플레이 해제 중 오류: " + e.getMessage(), e);
+            }
+        }
+
         try {
             LogUtil.d(TAG, "가상 디스플레이 생성 시도: " + mScreenWidth + "x" + mScreenHeight);
-            
+
             mVirtualDisplay = mMediaProjection.createVirtualDisplay(
                     name,
                     mScreenWidth, mScreenHeight, mScreenDensity,
                     DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
                     surface, null, null);
-            
+
             if (mVirtualDisplay == null) {
                 LogUtil.e(TAG, "가상 디스플레이 생성 실패: mVirtualDisplay는 null입니다");
                 return null;
             }
-            
+
             LogUtil.d(TAG, "가상 디스플레이 생성 성공");
             return mVirtualDisplay;
+        } catch (SecurityException e) {
+            LogUtil.e(TAG, "가상 디스플레이 생성 권한 오류: " + e.getMessage(), e);
+            return null;
         } catch (Exception e) {
             LogUtil.e(TAG, "가상 디스플레이 생성 중 예외 발생: " + e.getMessage(), e);
             return null;

@@ -100,7 +100,7 @@ public class APIClient {
                 options.put("top_p", 0.9);
                 options.put("max_tokens", 1000);
 
-                LogUtil.d(TAG, "LLM 요청 전송 중. 추출된 텍스트: " + extractedText.substring(0, Math.min(100, extractedText.length())));
+                LogUtil.d(TAG, "LLM 요청 전송 중. 추출된 텍스트: " + extractedText.substring(0, Math.min(1000, extractedText.length())));
 
                 // 서버가 실제 설정된 주소인지 확인
                 if (TextUtils.isEmpty(Constants.API_BASE_URL) || Constants.API_BASE_URL.equals("http://125.246.247.248:11434")) {

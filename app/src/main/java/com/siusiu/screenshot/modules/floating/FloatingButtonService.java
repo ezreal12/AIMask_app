@@ -16,10 +16,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
 import android.graphics.Bitmap;
-import android.net.ConnectivityManager;
-import android.net.Network;
-import android.net.NetworkCapabilities;
-import android.net.NetworkInfo;
 import android.os.Binder;
 import android.os.Build;
 import android.os.Handler;
@@ -63,18 +59,24 @@ public class FloatingButtonService extends Service implements ButtonLayoutManage
 
     // API 클라이언트
     private APIClient mApiClient;
-    
+
     // 스크린샷 매니저
     private ScreenshotManager mScreenshotManager;
-    
+
     // 텍스트 추출 유틸리티
     private TextExtractionUtil mTextExtractionUtil;
-    
+
     // 미디어 프로젝션 권한 요청 리스너
     private OnRequestMediaProjectionListener mMediaProjectionListener;
-    
+
     // 미디어 프로젝션 권한 획득 여부
     private boolean mHasMediaProjectionPermission = false;
+
+    // 서비스 활성 상태 플래그
+    private boolean mIsServiceActive = false;
+
+    // 캡처 처리 진행 중 플래그
+    private boolean mIsProcessingCapture = false;
 
     /**
      * 스크린샷 요청 리스너 인터페이스
@@ -82,7 +84,7 @@ public class FloatingButtonService extends Service implements ButtonLayoutManage
     public interface OnScreenshotRequestListener {
         void onScreenshotRequested();
     }
-    
+
     /**
      * 미디어 프로젝션 권한 요청 리스너 인터페이스
      */
@@ -104,6 +106,9 @@ public class FloatingButtonService extends Service implements ButtonLayoutManage
         super.onCreate();
         LogUtil.d(TAG, "FloatingButtonService 생성됨");
 
+        // 서비스 활성화 플래그 설정
+        mIsServiceActive = true;
+
         // 메인 핸들러 초기화
         mMainHandler = new Handler(Looper.getMainLooper());
 
@@ -113,10 +118,10 @@ public class FloatingButtonService extends Service implements ButtonLayoutManage
 
         // API 클라이언트 초기화
         mApiClient = APIClient.getInstance();
-        
+
         // 스크린샷 매니저 초기화
         mScreenshotManager = new ScreenshotManager(this);
-        
+
         // 텍스트 추출 유틸리티 초기화
         mTextExtractionUtil = TextExtractionUtil.getInstance(this);
     }
@@ -186,20 +191,30 @@ public class FloatingButtonService extends Service implements ButtonLayoutManage
     public void onDestroy() {
         LogUtil.d(TAG, "FloatingButtonService 종료됨");
 
+        // 서비스 상태 플래그 업데이트
+        mIsServiceActive = false;
+
+        // 진행 중인 캡처 취소
+        if (mScreenshotManager != null) {
+            mScreenshotManager.cancelCapture();
+        }
+
         // 버튼 정리
         if (mButtonLayoutManager != null) {
             mButtonLayoutManager.cleanup();
             mButtonLayoutManager = null;
         }
-        
+
         // 스크린샷 매니저 정리
         if (mScreenshotManager != null) {
             mScreenshotManager.release();
+            mScreenshotManager = null;
         }
-        
+
         // 텍스트 추출 유틸리티 정리
         if (mTextExtractionUtil != null) {
             mTextExtractionUtil.cleanup();
+            mTextExtractionUtil = null;
         }
 
         super.onDestroy();
@@ -228,7 +243,7 @@ public class FloatingButtonService extends Service implements ButtonLayoutManage
             }
             return;
         }
-        
+
         // 권한이 있으면 스크린샷 촬영
         mMainHandler.postDelayed(this::captureScreenAndProcess, 100);
     }
@@ -237,6 +252,14 @@ public class FloatingButtonService extends Service implements ButtonLayoutManage
      * 스크린샷 촬영 및 처리
      */
     private void captureScreenAndProcess() {
+        // 이미 처리 중인지 확인
+        if (mIsProcessingCapture) {
+            showToast("이미 처리 중입니다. 잠시만 기다려주세요.");
+            return;
+        }
+
+        mIsProcessingCapture = true;
+
         // 스크린샷을 찍기 전에 사용자에게 알림
         showToast("스크린샷 촬영 중...");
 
@@ -245,15 +268,27 @@ public class FloatingButtonService extends Service implements ButtonLayoutManage
             @Override
             public void onSuccess(Bitmap screenshot, File screenshotFile) {
                 LogUtil.d(TAG, "스크린샷 촬영 성공: " + screenshotFile.getAbsolutePath());
+
+                if (screenshot == null || !isServiceRunning()) {
+                    mIsProcessingCapture = false;
+                    return;
+                }
+
                 showToast("OCR 처리 중...");
 
                 // OCR 처리
                 mTextExtractionUtil.extractTextFromImage(screenshot, new TextExtractionUtil.TextExtractionCallback() {
                     @Override
                     public void onTextExtracted(String extractedText) {
+                        if (!isServiceRunning()) {
+                            mIsProcessingCapture = false;
+                            return;
+                        }
+
                         if (extractedText.isEmpty()) {
                             showToast("추출된 텍스트가 없습니다");
                             LogUtil.w(TAG, "추출된 텍스트가 없습니다");
+                            mIsProcessingCapture = false;
                             return;
                         }
 
@@ -263,6 +298,7 @@ public class FloatingButtonService extends Service implements ButtonLayoutManage
                         // 네트워크 연결 확인
                         if (!isNetworkAvailable()) {
                             showToast("네트워크 연결이 없습니다. 인터넷 연결을 확인하세요.");
+                            mIsProcessingCapture = false;
                             return;
                         }
 
@@ -274,6 +310,7 @@ public class FloatingButtonService extends Service implements ButtonLayoutManage
                     public void onExtractionFailed(String errorMessage) {
                         LogUtil.e(TAG, "텍스트 추출 실패: " + errorMessage);
                         showToast("텍스트 추출 실패: " + errorMessage);
+                        mIsProcessingCapture = false;
                     }
                 });
             }
@@ -282,6 +319,7 @@ public class FloatingButtonService extends Service implements ButtonLayoutManage
             public void onFailure(String errorMessage) {
                 LogUtil.e(TAG, "스크린샷 촬영 실패: " + errorMessage);
                 showToast("스크린샷 촬영 실패: " + errorMessage);
+                mIsProcessingCapture = false;
             }
         });
     }
@@ -306,7 +344,14 @@ public class FloatingButtonService extends Service implements ButtonLayoutManage
         }
         return false;
     }
-    
+
+    /**
+     * 서비스 실행 상태 확인
+     */
+    private boolean isServiceRunning() {
+        return mIsServiceActive;
+    }
+
     /**
      * LLM으로 텍스트 처리
      * @param extractedText 추출된 텍스트
@@ -314,55 +359,65 @@ public class FloatingButtonService extends Service implements ButtonLayoutManage
     private void processWithLLM(String extractedText) {
         // 자동 입력 서비스 인스턴스 얻기
         mAutoInputService = AutoInputService.getInstance();
-        
+
         // 자동 입력 서비스 실행 중인지 확인
         if (mAutoInputService == null || !mAutoInputService.isRunning()) {
             showToast("자동 입력 서비스가 실행 중이 아닙니다");
             LogUtil.e(TAG, "자동 입력 서비스가 실행 중이 아닙니다");
+            mIsProcessingCapture = false;
             return;
         }
-        
+
         // API 클라이언트가 초기화되지 않았으면 초기화
         if (mApiClient == null) {
             mApiClient = APIClient.getInstance();
         }
-        
+
         // LLM API 호출
         showToast("LLM 요청 전송 중...");
         LogUtil.d(TAG, "LLM 요청 전송 중...");
-        
+
         mApiClient.processExtractedText(extractedText, new APIClient.APICallback() {
             @Override
             public void onSuccess(String response) {
                 LogUtil.d(TAG, "LLM 응답 수신: " + response);
-                
+
+                if (!isServiceRunning()) {
+                    mIsProcessingCapture = false;
+                    return;
+                }
+
                 // 응답 텍스트를 자동 입력 서비스에 전달
                 mAutoInputService.inputText(response, new AutoInputService.AutoInputCallback() {
                     @Override
                     public void onInputSuccess(String text) {
                         showToast("AI 응답이 입력되었습니다");
                         LogUtil.d(TAG, "자동 입력 성공: " + text);
+                        mIsProcessingCapture = false;
                     }
-                    
+
                     @Override
                     public void onInputFailure(String errorMessage) {
                         showToast("입력 실패: " + errorMessage);
                         LogUtil.e(TAG, "자동 입력 실패: " + errorMessage);
+                        mIsProcessingCapture = false;
                     }
                 });
             }
-            
+
             @Override
             public void onFailure(String errorMessage) {
                 showToast("LLM API 오류: " + errorMessage);
                 LogUtil.e(TAG, "LLM API 오류: " + errorMessage);
-                
+
                 // 오류 발생 시 스크린샷 리스너로 폴백
-                if (mScreenshotListener != null) {
+                if (mScreenshotListener != null && isServiceRunning()) {
                     mMainHandler.post(() -> {
                         mScreenshotListener.onScreenshotRequested();
                     });
                 }
+
+                mIsProcessingCapture = false;
             }
         });
     }
@@ -383,7 +438,7 @@ public class FloatingButtonService extends Service implements ButtonLayoutManage
     public void setOnScreenshotRequestListener(OnScreenshotRequestListener listener) {
         mScreenshotListener = listener;
     }
-    
+
     /**
      * 미디어 프로젝션 권한 요청 리스너 설정
      * @param listener 리스너
@@ -391,7 +446,7 @@ public class FloatingButtonService extends Service implements ButtonLayoutManage
     public void setOnRequestMediaProjectionListener(OnRequestMediaProjectionListener listener) {
         mMediaProjectionListener = listener;
     }
-    
+
     /**
      * 미디어 프로젝션 권한 결과 처리
      * @param resultCode 결과 코드
@@ -400,13 +455,13 @@ public class FloatingButtonService extends Service implements ButtonLayoutManage
      */
     public boolean handleMediaProjectionResult(int resultCode, Intent data) {
         boolean result = mScreenshotManager.handlePermissionResult(resultCode, data);
-        
+
         if (result) {
             // 권한 획득 성공 표시
             mHasMediaProjectionPermission = true;
             LogUtil.d(TAG, "미디어 프로젝션 권한 획득 성공");
             showToast("화면 캡처 권한 획득 성공");
-            
+
             // 권한 획득 성공 시 스크린샷 촬영
             mMainHandler.postDelayed(this::captureScreenAndProcess, 500);
         } else {
@@ -414,10 +469,10 @@ public class FloatingButtonService extends Service implements ButtonLayoutManage
             showToast("미디어 프로젝션 권한을 얻지 못했습니다");
             LogUtil.e(TAG, "미디어 프로젝션 권한 획득 실패");
         }
-        
+
         return result;
     }
-    
+
     /**
      * 미디어 프로젝션 요청 인텐트 생성
      * @return 인텐트
