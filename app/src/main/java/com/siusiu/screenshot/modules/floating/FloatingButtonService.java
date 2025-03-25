@@ -374,13 +374,13 @@ public class FloatingButtonService extends Service implements ButtonLayoutManage
         }
 
         // LLM API 호출
-        showToast("LLM 요청 전송 중...");
+        showToast("내용 분석 중...");
         LogUtil.d(TAG, "LLM 요청 전송 중...");
 
         mApiClient.processExtractedText(extractedText, new APIClient.APICallback() {
             @Override
             public void onSuccess(String response) {
-                LogUtil.d(TAG, "LLM 응답 수신: " + response);
+                LogUtil.d(TAG, "사용자 연기 응답 수신: " + response);
 
                 if (!isServiceRunning()) {
                     mIsProcessingCapture = false;
@@ -388,10 +388,12 @@ public class FloatingButtonService extends Service implements ButtonLayoutManage
                 }
 
                 // 응답 텍스트를 자동 입력 서비스에 전달
+                showToast("페르소나 기반 답변 생성 완료");
+
                 mAutoInputService.inputText(response, new AutoInputService.AutoInputCallback() {
                     @Override
                     public void onInputSuccess(String text) {
-                        showToast("AI 응답이 입력되었습니다");
+                        showToast("내 페르소나 스타일로 답변이 입력되었습니다");
                         LogUtil.d(TAG, "자동 입력 성공: " + text);
                         mIsProcessingCapture = false;
                     }
@@ -407,7 +409,7 @@ public class FloatingButtonService extends Service implements ButtonLayoutManage
 
             @Override
             public void onFailure(String errorMessage) {
-                showToast("LLM API 오류: " + errorMessage);
+                showToast("답변 생성 오류: " + errorMessage);
                 LogUtil.e(TAG, "LLM API 오류: " + errorMessage);
 
                 // 오류 발생 시 스크린샷 리스너로 폴백
