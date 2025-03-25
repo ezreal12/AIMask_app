@@ -1,4 +1,4 @@
-// 파일 경로: app/src/main/java/com/siusiu/screenshot/modules/network/APIClient.java (수정)
+// 파일 경로: app/src/main/java/com/siusiu/screenshot/modules/network/APIClient.java
 package com.siusiu.screenshot.modules.network;
 
 import android.text.TextUtils;
@@ -90,18 +90,14 @@ public class APIClient {
         mExecutor = Executors.newCachedThreadPool();
     }
 
-    /**
-     * LLM으로 텍스트 처리
-     * @param extractedText 추출된 텍스트
-     */
     public void processExtractedText(String extractedText, APICallback callback) {
         mExecutor.execute(() -> {
             try {
                 // 페르소나 로드
                 loadUserPersonaIfNeeded(() -> {
                     // LLM 요청 구성
-                    String model = "llama3"; // 서버의 실제 모델 이름으로 변경
-                    String systemPrompt = Constants.LLM_SYSTEM_PROMPT; // Constants 클래스에 정의된 프롬프트 사용
+                    String model = Constants.DEFAULT_LLM_MODEL; // 상수 사용으로 변경
+                    String systemPrompt = Constants.LLM_SYSTEM_PROMPT;
 
                     // 페르소나 요약
                     String personaSummary = (mUserPersona != null) ? mUserPersona.getPersonaSummary() : null;
@@ -121,26 +117,29 @@ public class APIClient {
 
                     LogUtil.d(TAG, "LLM 요청 전송 중. 추출된 텍스트: " + extractedText.substring(0, Math.min(1000, extractedText.length())));
 
-                    // 서버가 실제 설정된 주소인지 확인
-                    if (TextUtils.isEmpty(Constants.API_BASE_URL) || Constants.API_BASE_URL.equals("http://125.246.247.248:11434")) {
-                        LogUtil.d(TAG, "LLM API 요청 URL: " + Constants.API_BASE_URL);
-                    } else {
-                        LogUtil.w(TAG, "LLM API URL이 설정되지 않았거나 올바르지 않습니다. 확인이 필요합니다.");
-                    }
 
-                    // API 호출
-                    String requestBody = requestBuilder.buildCompletionRequest();
-                    String response = mOllamaApiService.generateCompletion(model, extractedText, systemPrompt, options);
 
-                    if (response != null) {
-                        // 응답 파싱
-                        String parsedResponse = parseResponse(response);
-                        LogUtil.d(TAG, "LLM 응답 수신: " + parsedResponse.substring(0, Math.min(100, parsedResponse.length())));
-                        callback.onSuccess(parsedResponse);
-                    } else {
-                        LogUtil.e(TAG, "LLM 응답이 null입니다. 서버 연결을 확인하세요.");
-                        callback.onFailure("서버로부터 응답을 받지 못했습니다. 연결을 확인하세요.");
-                    }
+                    // 비동기 API 호출
+                    mOllamaApiService.generateCompletionAsync(
+                            model, // 상수로 수정됨
+                            extractedText,
+                            systemPrompt,
+                            options,
+                            new OllamaApiService.OllamaApiCallback() {
+                                @Override
+                                public void onSuccess(String response) {
+                                    // 응답 파싱
+                                    String parsedResponse = parseResponse(response);
+                                    LogUtil.d(TAG, "LLM 응답 수신: " + parsedResponse.substring(0, Math.min(100, parsedResponse.length())));
+                                    callback.onSuccess(parsedResponse);
+                                }
+
+                                @Override
+                                public void onFailure(String errorMessage) {
+                                    LogUtil.e(TAG, "LLM 응답 실패: " + errorMessage);
+                                    callback.onFailure("서버로부터 응답을 받지 못했습니다. 연결을 확인하세요.");
+                                }
+                            });
                 });
             } catch (Exception e) {
                 LogUtil.e(TAG, "LLM API 호출 오류: " + e.getMessage(), e);
@@ -167,7 +166,10 @@ public class APIClient {
             repository.getPersona(persona -> {
                 mUserPersona = persona;
                 mIsPersonaLoaded = true;
-                onComplete.run();
+
+                mExecutor.execute(() -> {
+                    onComplete.run();
+                });
             });
         } else {
             // 리포지토리를 가져올 수 없는 경우
@@ -176,6 +178,7 @@ public class APIClient {
             onComplete.run();
         }
     }
+
     /**
      * 챗 형식으로 텍스트를 처리합니다.
      *
@@ -208,23 +211,32 @@ public class APIClient {
                     // 페르소나 요약
                     String personaSummary = (mUserPersona != null) ? mUserPersona.getPersonaSummary() : null;
 
-                    // 요청 빌더 생성
+                    // 요청 빌더 생성 - 로그용
                     LLMRequestBuilder requestBuilder = new LLMRequestBuilder()
-                            .setModel("llama3")
+                            .setModel(Constants.DEFAULT_LLM_MODEL) // 상수 사용
                             .setMessages(messages)
                             .setPersonaSummary(personaSummary);
 
-                    // API 호출
-                    String requestBody = requestBuilder.buildChatRequest();
-                    String response = mOllamaApiService.generateChatCompletion("llama3", messages, options);
+                    LogUtil.d(TAG, "Chat 요청 준비: " + requestBuilder.buildChatRequest());
 
-                    if (response != null) {
-                        // 응답 파싱
-                        String parsedResponse = parseChatResponse(response);
-                        callback.onSuccess(parsedResponse);
-                    } else {
-                        callback.onFailure(Constants.ERROR_NETWORK_FAILED);
-                    }
+                    // 비동기 API 호출
+                    mOllamaApiService.generateChatCompletionAsync(
+                            Constants.DEFAULT_LLM_MODEL, // 상수 사용
+                            messages,
+                            options,
+                            new OllamaApiService.OllamaApiCallback() {
+                                @Override
+                                public void onSuccess(String response) {
+                                    // 응답 파싱
+                                    String parsedResponse = parseChatResponse(response);
+                                    callback.onSuccess(parsedResponse);
+                                }
+
+                                @Override
+                                public void onFailure(String errorMessage) {
+                                    callback.onFailure(Constants.ERROR_NETWORK_FAILED + ": " + errorMessage);
+                                }
+                            });
                 });
             } catch (Exception e) {
                 LogUtil.e(TAG, "Chat API 호출 오류", e);
@@ -232,7 +244,6 @@ public class APIClient {
             }
         });
     }
-
     /**
      * API 응답을 파싱합니다.
      *

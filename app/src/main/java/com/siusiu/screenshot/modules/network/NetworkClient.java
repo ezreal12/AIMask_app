@@ -6,6 +6,8 @@ import androidx.annotation.Nullable;
 import com.siusiu.screenshot.utils.LogUtil;
 
 import java.io.IOException;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import okhttp3.MediaType;
@@ -28,6 +30,17 @@ public class NetworkClient {
     // 타임아웃 설정을 포함한 OkHttpClient 인스턴스
     private final OkHttpClient mClient;
 
+    // 백그라운드 스레드 실행기
+    private final Executor mExecutor;
+
+    /**
+     * 네트워크 응답 콜백 인터페이스
+     */
+    public interface NetworkCallback {
+        void onSuccess(String response);
+        void onFailure(String errorMessage);
+    }
+
     /**
      * 싱글톤 인스턴스를 반환합니다.
      */
@@ -47,55 +60,79 @@ public class NetworkClient {
                 .readTimeout(240, TimeUnit.SECONDS)    // 응답 읽기 타임아웃
                 .writeTimeout(240, TimeUnit.SECONDS)   // 요청 쓰기 타임아웃
                 .build();
+
+        // 백그라운드 스레드 실행기 초기화
+        mExecutor = Executors.newCachedThreadPool();
     }
 
     /**
-     * GET 요청을 수행합니다.
+     * GET 요청을 수행합니다. (비동기)
      *
      * @param url 요청 URL
-     * @return 서버 응답 문자열 또는 null
-     * @throws IOException 네트워크 오류 발생시
+     * @param callback 응답 콜백
      */
-    @Nullable
-    public String get(@NonNull String url) throws IOException {
-        LogUtil.d(TAG, "GET 요청: " + url);
-        Request request = new Request.Builder()
-                .url(url)
-                .build();
+    public void getAsync(@NonNull String url, @NonNull NetworkCallback callback) {
+        LogUtil.d(TAG, "비동기 GET 요청: " + url);
 
-        try (Response response = mClient.newCall(request).execute()) {
-            return handleResponse(response);
-        } catch (IOException e) {
-            LogUtil.e(TAG, "GET 요청 실패: " + e.getMessage(), e);
-            throw e;
-        }
+        mExecutor.execute(() -> {
+            try {
+                Request request = new Request.Builder()
+                        .url(url)
+                        .build();
+
+                try (Response response = mClient.newCall(request).execute()) {
+                    String result = handleResponse(response);
+                    if (result != null) {
+                        callback.onSuccess(result);
+                    } else {
+                        callback.onFailure("응답 데이터가 없습니다");
+                    }
+                }
+            } catch (IOException e) {
+                LogUtil.e(TAG, "GET 요청 실패: " + e.getMessage(), e);
+                callback.onFailure("GET 요청 실패: " + e.getMessage());
+            } catch (Exception e) {
+                LogUtil.e(TAG, "GET 요청 중 예외 발생: " + e.getMessage(), e);
+                callback.onFailure("요청 중 예외 발생: " + e.getMessage());
+            }
+        });
     }
 
     /**
-     * POST 요청을 수행합니다.
+     * POST 요청을 수행합니다. (비동기)
      *
      * @param url 요청 URL
      * @param jsonBody JSON 형식의 요청 본문
-     * @return 서버 응답 문자열 또는 null
-     * @throws IOException 네트워크 오류 발생시
+     * @param callback 응답 콜백
      */
-    @Nullable
-    public String post(@NonNull String url, @NonNull String jsonBody) throws IOException {
-        LogUtil.d(TAG, "POST 요청: " + url);
+    public void postAsync(@NonNull String url, @NonNull String jsonBody, @NonNull NetworkCallback callback) {
+        LogUtil.d(TAG, "비동기 POST 요청: " + url);
         LogUtil.d(TAG, "요청 본문: " + jsonBody);
 
-        RequestBody requestBody = RequestBody.create(jsonBody, JSON_MEDIA_TYPE);
-        Request request = new Request.Builder()
-                .url(url)
-                .post(requestBody)
-                .build();
+        mExecutor.execute(() -> {
+            try {
+                RequestBody requestBody = RequestBody.create(jsonBody, JSON_MEDIA_TYPE);
+                Request request = new Request.Builder()
+                        .url(url)
+                        .post(requestBody)
+                        .build();
 
-        try (Response response = mClient.newCall(request).execute()) {
-            return handleResponse(response);
-        } catch (IOException e) {
-            LogUtil.e(TAG, "POST 요청 실패: " + e.getMessage(), e);
-            throw e;
-        }
+                try (Response response = mClient.newCall(request).execute()) {
+                    String result = handleResponse(response);
+                    if (result != null) {
+                        callback.onSuccess(result);
+                    } else {
+                        callback.onFailure("응답 데이터가 없습니다");
+                    }
+                }
+            } catch (IOException e) {
+                LogUtil.e(TAG, "POST 요청 실패: " + e.getMessage(), e);
+                callback.onFailure("POST 요청 실패: " + e.getMessage());
+            } catch (Exception e) {
+                LogUtil.e(TAG, "POST 요청 중 예외 발생: " + e.getMessage(), e);
+                callback.onFailure("요청 중 예외 발생: " + e.getMessage());
+            }
+        });
     }
 
     /**
@@ -121,5 +158,69 @@ public class NetworkClient {
         }
 
         return null;
+    }
+
+    /**
+     * GET 요청을 수행합니다. (동기)
+     * 주의: 이 메소드는 백그라운드 스레드에서만 호출해야 합니다!
+     *
+     * @param url 요청 URL
+     * @return 서버 응답 문자열 또는 null
+     * @throws IOException 네트워크 오류 발생시
+     */
+    @Nullable
+    public String get(@NonNull String url) throws IOException {
+        LogUtil.d(TAG, "GET 요청: " + url);
+
+        // 현재 스레드가 메인 스레드인지 확인
+        if (Thread.currentThread() == android.os.Looper.getMainLooper().getThread()) {
+            LogUtil.e(TAG, "메인 스레드에서 동기 네트워크 요청이 발생했습니다! 대신 getAsync()를 사용하세요.");
+            throw new IllegalStateException("메인 스레드에서 네트워크 작업을 수행할 수 없습니다");
+        }
+
+        Request request = new Request.Builder()
+                .url(url)
+                .build();
+
+        try (Response response = mClient.newCall(request).execute()) {
+            return handleResponse(response);
+        } catch (IOException e) {
+            LogUtil.e(TAG, "GET 요청 실패: " + e.getMessage(), e);
+            throw e;
+        }
+    }
+
+    /**
+     * POST 요청을 수행합니다. (동기)
+     * 주의: 이 메소드는 백그라운드 스레드에서만 호출해야 합니다!
+     *
+     * @param url 요청 URL
+     * @param jsonBody JSON 형식의 요청 본문
+     * @return 서버 응답 문자열 또는 null
+     * @throws IOException 네트워크 오류 발생시
+     */
+    @Nullable
+    public String post(@NonNull String url, @NonNull String jsonBody) throws IOException {
+        LogUtil.d(TAG, "POST 요청: " + url);
+        LogUtil.d(TAG, "요청 본문: " + jsonBody);
+
+        // 현재 스레드가 메인 스레드인지 확인
+        if (Thread.currentThread() == android.os.Looper.getMainLooper().getThread()) {
+            LogUtil.e(TAG, "메인 스레드에서 동기 네트워크 요청이 발생했습니다! 대신 postAsync()를 사용하세요.");
+            throw new IllegalStateException("메인 스레드에서 네트워크 작업을 수행할 수 없습니다");
+        }
+
+        RequestBody requestBody = RequestBody.create(jsonBody, JSON_MEDIA_TYPE);
+        Request request = new Request.Builder()
+                .url(url)
+                .post(requestBody)
+                .build();
+
+        try (Response response = mClient.newCall(request).execute()) {
+            return handleResponse(response);
+        } catch (IOException e) {
+            LogUtil.e(TAG, "POST 요청 실패: " + e.getMessage(), e);
+            throw e;
+        }
     }
 }

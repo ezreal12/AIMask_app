@@ -2,6 +2,8 @@
 package com.siusiu.screenshot.modules.persona.analyzer;
 
 import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
 
 import com.siusiu.screenshot.modules.network.APIClient;
 import com.siusiu.screenshot.modules.persona.model.UserPersona;
@@ -14,6 +16,10 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 사용자 응답을 LLM을 통해 분석하여 페르소나를 생성하는 클래스
@@ -23,6 +29,8 @@ public class PersonaAnalyzer {
 
     private final Context mContext;
     private final APIClient mApiClient;
+    private final Handler mMainHandler;
+    private final Executor mExecutor;
 
     // 콜백 인터페이스
     public interface PersonaAnalysisCallback {
@@ -34,6 +42,8 @@ public class PersonaAnalyzer {
     public PersonaAnalyzer(Context context) {
         mContext = context;
         mApiClient = APIClient.getInstance();
+        mMainHandler = new Handler(Looper.getMainLooper());
+        mExecutor = Executors.newSingleThreadExecutor();
     }
 
     /**
@@ -48,31 +58,52 @@ public class PersonaAnalyzer {
         // LLM 요청용 프롬프트 생성
         String prompt = buildPersonaAnalysisPrompt(questionAnswers, exampleResponses);
 
-        // API 호출
+        // API 호출 (백그라운드에서 처리됨)
         mApiClient.processChatMessage(prompt, new APIClient.APICallback() {
             @Override
             public void onSuccess(String response) {
-                try {
-                    // JSON 응답 파싱 및 페르소나 객체 생성
-                    UserPersona persona = parsePersonaFromResponse(response);
+                mExecutor.execute(() -> {
+                    try {
+                        // JSON 응답 파싱 및 페르소나 객체 생성
+                        UserPersona persona = parsePersonaFromResponse(response);
 
-                    // 분석된 페르소나에 원본 데이터 추가
-                    persona.setExampleResponses(exampleResponses);
+                        // 분석된 페르소나에 원본 데이터 추가
+                        persona.setExampleResponses(exampleResponses);
 
-                    LogUtil.d(TAG, "페르소나 분석 완료: " + persona.getPersonaSummary());
+                        LogUtil.d(TAG, "페르소나 분석 완료: " + persona.getPersonaSummary());
 
-                    // 콜백 호출
-                    callback.onAnalysisComplete(persona);
-                } catch (Exception e) {
-                    LogUtil.e(TAG, "페르소나 파싱 오류: " + e.getMessage(), e);
-                    callback.onAnalysisFailed("페르소나 분석 결과를 처리하는 중 오류가 발생했습니다: " + e.getMessage());
-                }
+                        // 메인 스레드에서 콜백 호출
+                        mMainHandler.post(() -> callback.onAnalysisComplete(persona));
+                    } catch (Exception e) {
+                        LogUtil.e(TAG, "페르소나 파싱 오류: " + e.getMessage(), e);
+
+                        // 파싱 오류 발생 시 복구 시도
+                        try {
+                            LogUtil.d(TAG, "JSON 복구 시도 중...");
+                            UserPersona recoveredPersona = attemptJsonRecovery(response);
+
+                            if (recoveredPersona != null) {
+                                // 복구된 페르소나에 원본 데이터 추가
+                                recoveredPersona.setExampleResponses(exampleResponses);
+                                LogUtil.d(TAG, "복구 성공: " + recoveredPersona.getPersonaSummary());
+
+                                // 메인 스레드에서 콜백 호출
+                                mMainHandler.post(() -> callback.onAnalysisComplete(recoveredPersona));
+                                return;
+                            }
+                        } catch (Exception recoveryEx) {
+                            LogUtil.e(TAG, "JSON 복구 실패: " + recoveryEx.getMessage(), recoveryEx);
+                        }
+
+                        mMainHandler.post(() -> callback.onAnalysisFailed("페르소나 분석 결과를 처리하는 중 오류가 발생했습니다: " + e.getMessage()));
+                    }
+                });
             }
 
             @Override
             public void onFailure(String errorMessage) {
                 LogUtil.e(TAG, "LLM API 오류: " + errorMessage);
-                callback.onAnalysisFailed("페르소나 분석 API 호출에 실패했습니다: " + errorMessage);
+                mMainHandler.post(() -> callback.onAnalysisFailed("페르소나 분석 API 호출에 실패했습니다: " + errorMessage));
             }
         });
     }
@@ -131,7 +162,7 @@ public class PersonaAnalyzer {
         prompt.append("  \"personaSummary\": \"\" // 전체 페르소나에 대한 간결한 요약(500자 내외)\n");
         prompt.append("}\n");
         prompt.append("```\n");
-        prompt.append("분석은 한국어로 작성해주세요. 앞뒤 설명 없이 JSON 형식으로만 응답해주세요.");
+        prompt.append("분석은 한국어로 작성해주세요. 앞뒤 설명 없이 JSON 형식으로만 응답해주세요. personaSummary는 큰따옴표를 이스케이프하여 표시해주세요.");
 
         return prompt.toString();
     }
@@ -197,5 +228,164 @@ public class PersonaAnalyzer {
 
         // JSON을 찾을 수 없는 경우 빈 JSON 객체 반환
         return "{}";
+    }
+
+    /**
+     * JSON 파싱 실패 시 복구 시도
+     */
+    private UserPersona attemptJsonRecovery(String response) throws JSONException {
+        // 1. JSON 문자열 추출
+        String jsonStr = extractJsonFromResponse(response);
+
+        // 2. 흔한 JSON 오류 수정
+        jsonStr = fixCommonJsonErrors(jsonStr);
+
+        // 3. 수정된 JSON으로 파싱 시도
+        JSONObject jsonResponse = new JSONObject(jsonStr);
+
+        // 4. UserPersona 객체 생성
+        UserPersona persona = new UserPersona();
+        persona.setId(1);
+
+        // 5. 안전하게 필드 설정
+        try {
+            if (jsonResponse.has("personalityTraits")) {
+                persona.setPersonalityTraits(jsonResponse.getJSONObject("personalityTraits").toString());
+            } else {
+                persona.setPersonalityTraits("{}");
+            }
+        } catch (Exception e) {
+            LogUtil.e(TAG, "personalityTraits 복구 실패: " + e.getMessage());
+            persona.setPersonalityTraits("{}");
+        }
+
+        try {
+            if (jsonResponse.has("writingPatterns")) {
+                persona.setWritingPatterns(jsonResponse.getJSONObject("writingPatterns").toString());
+            } else {
+                persona.setWritingPatterns("{}");
+            }
+        } catch (Exception e) {
+            LogUtil.e(TAG, "writingPatterns 복구 실패: " + e.getMessage());
+            persona.setWritingPatterns("{}");
+        }
+
+        try {
+            if (jsonResponse.has("responsePatterns")) {
+                persona.setResponsePatterns(jsonResponse.getJSONObject("responsePatterns").toString());
+            } else {
+                persona.setResponsePatterns("{}");
+            }
+        } catch (Exception e) {
+            LogUtil.e(TAG, "responsePatterns 복구 실패: " + e.getMessage());
+            persona.setResponsePatterns("{}");
+        }
+
+        try {
+            if (jsonResponse.has("commonPhrases")) {
+                List<String> phrases = new ArrayList<>();
+                JSONArray phrasesArray = jsonResponse.getJSONArray("commonPhrases");
+                for (int i = 0; i < phrasesArray.length(); i++) {
+                    phrases.add(phrasesArray.getString(i));
+                }
+                persona.setCommonPhrases(phrases);
+            }
+        } catch (Exception e) {
+            LogUtil.e(TAG, "commonPhrases 복구 실패: " + e.getMessage());
+            persona.setCommonPhrases(new ArrayList<>());
+        }
+
+        try {
+            if (jsonResponse.has("personaSummary")) {
+                String summary = jsonResponse.getString("personaSummary");
+                // 따옴표 관련 문제 수정
+                summary = cleanupSummaryText(summary);
+                persona.setPersonaSummary(summary);
+            } else {
+                // 기본 요약 설정
+                persona.setPersonaSummary("사용자 분석 결과");
+            }
+        } catch (Exception e) {
+            LogUtil.e(TAG, "personaSummary 복구 실패: " + e.getMessage());
+            persona.setPersonaSummary("사용자 분석 결과");
+        }
+
+        return persona;
+    }
+
+    /**
+     * 요약 텍스트의 따옴표 문제 수정
+     */
+    private String cleanupSummaryText(String summary) {
+        if (summary == null) return "";
+
+        // 앞뒤 따옴표 제거
+        if (summary.startsWith("\"") && summary.endsWith("\"")) {
+            summary = summary.substring(1, summary.length() - 1);
+        }
+
+        // 연속된 따옴표 처리
+        summary = summary.replace("\"\"", "\"");
+
+        // 이스케이프된 따옴표 복원
+        summary = summary.replace("\\\"", "\"");
+
+        return summary;
+    }
+
+    /**
+     * 일반적인 JSON 오류 수정
+     */
+    private String fixCommonJsonErrors(String json) {
+        if (json == null || json.isEmpty()) return "{}";
+
+        // 1. personaSummary 필드의 따옴표 문제 해결
+        Pattern pattern = Pattern.compile("\"personaSummary\"\\s*:\\s*\"([^\"]*)");
+        Matcher matcher = pattern.matcher(json);
+
+        if (matcher.find()) {
+            // 닫는 따옴표 찾기
+            int start = matcher.start(1);
+            int searchStart = start + matcher.group(1).length();
+
+            // 닫는 따옴표 추가 위치 찾기
+            int lastBrace = json.lastIndexOf('}');
+            if (lastBrace > searchStart) {
+                StringBuilder fixedJson = new StringBuilder(json);
+                fixedJson.insert(lastBrace, '"');
+                json = fixedJson.toString();
+            }
+        }
+
+        // 2. 마지막 괄호 누락 수정
+        int countOpenBraces = countChar(json, '{');
+        int countCloseBraces = countChar(json, '}');
+
+        if (countOpenBraces > countCloseBraces) {
+            // 닫는 중괄호 추가
+            for (int i = 0; i < countOpenBraces - countCloseBraces; i++) {
+                json += "}";
+            }
+        }
+
+        // 3. 따옴표 이스케이프 처리
+        json = json.replace("\"{", "{")
+                .replace("}\"", "}")
+                .replace("\\\"", "'");
+
+        return json;
+    }
+
+    /**
+     * 문자열에서 특정 문자 수 카운트
+     */
+    private int countChar(String str, char c) {
+        int count = 0;
+        for (int i = 0; i < str.length(); i++) {
+            if (str.charAt(i) == c) {
+                count++;
+            }
+        }
+        return count;
     }
 }

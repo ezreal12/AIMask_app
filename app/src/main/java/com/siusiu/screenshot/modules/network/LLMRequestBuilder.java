@@ -4,6 +4,7 @@ package com.siusiu.screenshot.modules.network;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.siusiu.screenshot.utils.Constants;
 import com.siusiu.screenshot.utils.LogUtil;
 
 import org.json.JSONArray;
@@ -20,7 +21,7 @@ public class LLMRequestBuilder {
     private static final String TAG = "LLMRequestBuilder";
 
     // 기본 모델 이름
-    private static final String DEFAULT_MODEL = "llama3";
+    private static final String DEFAULT_MODEL = Constants.DEFAULT_LLM_MODEL;
 
     // 기본 시스템 메시지
     private static final String DEFAULT_SYSTEM_MESSAGE =

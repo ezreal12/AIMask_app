@@ -27,6 +27,14 @@ public class OllamaApiService {
     private final NetworkClient mNetworkClient;
 
     /**
+     * API 응답 콜백 인터페이스
+     */
+    public interface OllamaApiCallback {
+        void onSuccess(String response);
+        void onFailure(String errorMessage);
+    }
+
+    /**
      * 싱글톤 인스턴스를 반환합니다.
      */
     public static synchronized OllamaApiService getInstance() {
@@ -50,14 +58,14 @@ public class OllamaApiService {
      * @param prompt   모델에 전달할 프롬프트
      * @param system   시스템 메시지
      * @param options  추가 모델 파라미터
-     * @return 서버 응답 문자열 또는 null
+     * @param callback 응답 콜백
      */
-    @Nullable
-    public String generateCompletion(
+    public void generateCompletionAsync(
             @NonNull String model,
             @Nullable String prompt,
             @Nullable String system,
-            @Nullable Map<String, Object> options) {
+            @Nullable Map<String, Object> options,
+            @NonNull OllamaApiCallback callback) {
 
         try {
             String url = BASE_URL + "/api/generate";
@@ -77,16 +85,23 @@ public class OllamaApiService {
             LogUtil.d(TAG, "LLM 요청 URL: " + url);
             LogUtil.d(TAG, "LLM 요청 본문: " + requestBody.toString());
 
-            return mNetworkClient.post(url, requestBody.toString());
+            mNetworkClient.postAsync(url, requestBody.toString(), new NetworkClient.NetworkCallback() {
+                @Override
+                public void onSuccess(String response) {
+                    callback.onSuccess(response);
+                }
+
+                @Override
+                public void onFailure(String errorMessage) {
+                    callback.onFailure("텍스트 생성 요청 실패: " + errorMessage);
+                }
+            });
         } catch (JSONException e) {
             LogUtil.e(TAG, "텍스트 생성 요청 실패: JSON 오류 - " + e.getMessage(), e);
-            return null;
-        } catch (IOException e) {
-            LogUtil.e(TAG, "텍스트 생성 요청 실패: " + e.getMessage(), e);
-            return null;
+            callback.onFailure("JSON 생성 오류: " + e.getMessage());
         } catch (Exception e) {
             LogUtil.e(TAG, "텍스트 생성 요청 실패 (알 수 없는 오류): " + e.getMessage(), e);
-            return null;
+            callback.onFailure("알 수 없는 오류: " + e.getMessage());
         }
     }
 
@@ -96,13 +111,13 @@ public class OllamaApiService {
      * @param model    사용할 모델 이름
      * @param messages 채팅 메시지 리스트 (role, content 등 포함)
      * @param options  추가 모델 파라미터
-     * @return 서버 응답 문자열 또는 null
+     * @param callback 응답 콜백
      */
-    @Nullable
-    public String generateChatCompletion(
+    public void generateChatCompletionAsync(
             @NonNull String model,
             @Nullable List<Map<String, Object>> messages,
-            @Nullable Map<String, Object> options) {
+            @Nullable Map<String, Object> options,
+            @NonNull OllamaApiCallback callback) {
 
         try {
             String url = BASE_URL + "/api/chat";
@@ -128,97 +143,64 @@ public class OllamaApiService {
             // stream 파라미터 (현재 구현에서는 스트리밍 비활성화)
             requestBody.put("stream", false);
 
-            return mNetworkClient.post(url, requestBody.toString());
-        } catch (JSONException | IOException e) {
-            LogUtil.e(TAG, "채팅 생성 요청 실패: " + e.getMessage(), e);
-            return null;
-        }
-    }
+            mNetworkClient.postAsync(url, requestBody.toString(), new NetworkClient.NetworkCallback() {
+                @Override
+                public void onSuccess(String response) {
+                    callback.onSuccess(response);
+                }
 
-    /**
-     * /api/pull 엔드포인트를 호출하여 모델을 다운로드합니다.
-     *
-     * @param model 다운로드할 모델 이름
-     * @return 서버 응답 문자열 또는 null
-     */
-    @Nullable
-    public String pullModel(@NonNull String model) {
-        try {
-            String url = BASE_URL + "/api/pull";
-            JSONObject requestBody = new JSONObject();
-            requestBody.put("model", model);
-            requestBody.put("stream", false);
-
-            return mNetworkClient.post(url, requestBody.toString());
-        } catch (JSONException | IOException e) {
-            LogUtil.e(TAG, "모델 다운로드 요청 실패: " + e.getMessage(), e);
-            return null;
-        }
-    }
-
-    /**
-     * /api/tags 엔드포인트를 호출하여 로컬에 존재하는 모델 목록을 가져옵니다.
-     *
-     * @return 서버 응답 문자열 또는 null
-     */
-    @Nullable
-    public String listLocalModels() {
-        try {
-            String url = BASE_URL + "/api/tags";
-            return mNetworkClient.get(url);
-        } catch (IOException e) {
-            LogUtil.e(TAG, "모델 목록 조회 실패: " + e.getMessage(), e);
-            return null;
+                @Override
+                public void onFailure(String errorMessage) {
+                    callback.onFailure("채팅 생성 요청 실패: " + errorMessage);
+                }
+            });
+        } catch (JSONException e) {
+            LogUtil.e(TAG, "채팅 생성 JSON 오류: " + e.getMessage(), e);
+            callback.onFailure("JSON 생성 오류: " + e.getMessage());
+        } catch (Exception e) {
+            LogUtil.e(TAG, "채팅 생성 요청 실패 (알 수 없는 오류): " + e.getMessage(), e);
+            callback.onFailure("알 수 없는 오류: " + e.getMessage());
         }
     }
 
     /**
      * /api/version 엔드포인트를 호출하여 Ollama 버전 정보를 조회합니다.
      *
-     * @return 서버 응답 문자열 또는 null
+     * @param callback 응답 콜백
      */
-    @Nullable
-    public String getVersion() {
-        try {
-            String url = BASE_URL + "/api/version";
-            return mNetworkClient.get(url);
-        } catch (IOException e) {
-            LogUtil.e(TAG, "버전 정보 조회 실패: " + e.getMessage(), e);
-            return null;
-        }
+    public void getVersionAsync(@NonNull OllamaApiCallback callback) {
+        String url = BASE_URL + "/api/version";
+        mNetworkClient.getAsync(url, new NetworkClient.NetworkCallback() {
+            @Override
+            public void onSuccess(String response) {
+                callback.onSuccess(response);
+            }
+
+            @Override
+            public void onFailure(String errorMessage) {
+                callback.onFailure("버전 정보 조회 실패: " + errorMessage);
+            }
+        });
     }
 
     /**
-     * /api/embed 엔드포인트를 호출하여 문장 임베딩을 생성합니다.
+     * /api/tags 엔드포인트를 호출하여 로컬에 존재하는 모델 목록을 가져옵니다.
      *
-     * @param model  사용할 모델 이름 (예: "all-minilm")
-     * @param input  텍스트(문자열) 또는 텍스트 배열
-     * @return 서버 응답 문자열 또는 null
+     * @param callback 응답 콜백
      */
-    @Nullable
-    public String generateEmbeddings(@NonNull String model, @NonNull Object input) {
-        try {
-            String url = BASE_URL + "/api/embed";
-            JSONObject requestBody = new JSONObject();
-            requestBody.put("model", model);
-
-            if (input instanceof String) {
-                requestBody.put("input", input);
-            } else if (input instanceof List) {
-                JSONArray inputArray = new JSONArray();
-                for (Object item : (List<?>) input) {
-                    inputArray.put(item.toString());
-                }
-                requestBody.put("input", inputArray);
-            } else {
-                requestBody.put("input", input.toString());
+    public void listLocalModelsAsync(@NonNull OllamaApiCallback callback) {
+        String url = BASE_URL + "/api/tags";
+        mNetworkClient.getAsync(url, new NetworkClient.NetworkCallback() {
+            @Override
+            public void onSuccess(String response) {
+                callback.onSuccess(response);
             }
 
-            return mNetworkClient.post(url, requestBody.toString());
-        } catch (JSONException | IOException e) {
-            LogUtil.e(TAG, "임베딩 생성 요청 실패: " + e.getMessage(), e);
-            return null;
-        }
+            @Override
+            public void onFailure(String errorMessage) {
+                callback.onFailure("모델 목록 조회 실패: " + errorMessage);
+            }
+        });
     }
 
     /**
@@ -264,5 +246,96 @@ public class OllamaApiService {
             }
         }
         return jsonArray;
+    }
+
+    /**
+     * 이 메소드들은 기존 호환성을 위해 유지하지만 더 이상 권장되지 않습니다.
+     * 반드시 백그라운드 스레드에서만 호출하세요!
+     * 새 코드에서는 Async 메소드를 사용하세요.
+     */
+    @Deprecated
+    @Nullable
+    public String generateCompletion(
+            @NonNull String model,
+            @Nullable String prompt,
+            @Nullable String system,
+            @Nullable Map<String, Object> options) {
+
+        // 경고: 백그라운드 스레드에서만 호출해야 함
+        if (Thread.currentThread() == android.os.Looper.getMainLooper().getThread()) {
+            LogUtil.e(TAG, "메인 스레드에서 동기 API 호출이 발생했습니다! 대신 generateCompletionAsync()를 사용하세요.");
+            return null;
+        }
+
+        try {
+            String url = BASE_URL + "/api/generate";
+            JSONObject requestBody = new JSONObject();
+
+            requestBody.put("model", model);
+
+            if (prompt != null) requestBody.put("prompt", prompt);
+            if (system != null) requestBody.put("system", system);
+            if (options != null) {
+                JSONObject optionsJson = mapToJsonObject(options);
+                requestBody.put("options", optionsJson);
+            }
+
+            requestBody.put("stream", false);
+
+            LogUtil.d(TAG, "LLM 요청 URL: " + url);
+            LogUtil.d(TAG, "LLM 요청 본문: " + requestBody.toString());
+
+            return mNetworkClient.post(url, requestBody.toString());
+        } catch (Exception e) {
+            LogUtil.e(TAG, "텍스트 생성 요청 실패: " + e.getMessage(), e);
+            return null;
+        }
+    }
+
+    /**
+     * @deprecated 새 코드에서는 generateChatCompletionAsync()를 사용하세요.
+     */
+    @Deprecated
+    @Nullable
+    public String generateChatCompletion(
+            @NonNull String model,
+            @Nullable List<Map<String, Object>> messages,
+            @Nullable Map<String, Object> options) {
+
+        // 경고: 백그라운드 스레드에서만 호출해야 함
+        if (Thread.currentThread() == android.os.Looper.getMainLooper().getThread()) {
+            LogUtil.e(TAG, "메인 스레드에서 동기 API 호출이 발생했습니다! 대신 generateChatCompletionAsync()를 사용하세요.");
+            return null;
+        }
+
+        try {
+            String url = BASE_URL + "/api/chat";
+            JSONObject requestBody = new JSONObject();
+
+            // 필수 파라미터
+            requestBody.put("model", model);
+
+            // 선택 파라미터
+            if (messages != null) {
+                JSONArray messagesJson = new JSONArray();
+                for (Map<String, Object> message : messages) {
+                    messagesJson.put(mapToJsonObject(message));
+                }
+                requestBody.put("messages", messagesJson);
+            }
+
+            if (options != null) {
+                JSONObject optionsJson = mapToJsonObject(options);
+                requestBody.put("options", optionsJson);
+            }
+
+            // stream 파라미터 (현재 구현에서는 스트리밍 비활성화)
+            requestBody.put("stream", false);
+
+            return mNetworkClient.post(url, requestBody.toString());
+        } catch (Exception e) {
+            LogUtil.e(TAG, "채팅 생성 요청 실패: " + e.getMessage(), e);
+            return null;
+        }
     }
 }
