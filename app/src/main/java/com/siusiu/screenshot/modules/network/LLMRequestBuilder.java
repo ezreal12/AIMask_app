@@ -1,3 +1,4 @@
+// 파일 경로: app/src/main/java/com/siusiu/screenshot/modules/network/LLMRequestBuilder.java (수정)
 package com.siusiu.screenshot.modules.network;
 
 import androidx.annotation.NonNull;
@@ -36,6 +37,7 @@ public class LLMRequestBuilder {
     private int mMaxTokens;
     private boolean mStream;
     private List<Map<String, Object>> mMessages;
+    private String mPersonaSummary;
 
     /**
      * 생성자
@@ -126,6 +128,17 @@ public class LLMRequestBuilder {
     }
 
     /**
+     * 사용자 페르소나 요약을 설정합니다.
+     *
+     * @param personaSummary 페르소나 요약
+     * @return LLMRequestBuilder 인스턴스
+     */
+    public LLMRequestBuilder setPersonaSummary(@Nullable String personaSummary) {
+        mPersonaSummary = personaSummary;
+        return this;
+    }
+
+    /**
      * 단일 텍스트 생성 요청 JSON을 생성합니다.
      *
      * @return JSON 형식의 요청 문자열
@@ -140,8 +153,15 @@ public class LLMRequestBuilder {
                 request.put("prompt", mPrompt);
             }
 
+            // 시스템 메시지 설정
             if (mSystemMessage != null) {
-                request.put("system", mSystemMessage);
+                // 페르소나가 있으면 시스템 메시지에 추가
+                if (mPersonaSummary != null && !mPersonaSummary.isEmpty()) {
+                    String enhancedSystemMessage = mSystemMessage + "\n\n사용자 페르소나: " + mPersonaSummary;
+                    request.put("system", enhancedSystemMessage);
+                } else {
+                    request.put("system", mSystemMessage);
+                }
             }
 
             // 옵션 객체 생성
@@ -178,7 +198,15 @@ public class LLMRequestBuilder {
                 // 시스템 메시지 추가
                 JSONObject systemMsg = new JSONObject();
                 systemMsg.put("role", "system");
-                systemMsg.put("content", mSystemMessage);
+
+                // 페르소나가 있으면 시스템 메시지에 추가
+                if (mPersonaSummary != null && !mPersonaSummary.isEmpty()) {
+                    String enhancedSystemMessage = mSystemMessage + "\n\n사용자 페르소나: " + mPersonaSummary;
+                    systemMsg.put("content", enhancedSystemMessage);
+                } else {
+                    systemMsg.put("content", mSystemMessage);
+                }
+
                 messages.put(systemMsg);
 
                 // 사용자 메시지 추가 (프롬프트가 있는 경우)
@@ -193,13 +221,58 @@ public class LLMRequestBuilder {
             } else {
                 // 사용자 제공 메시지 사용
                 JSONArray messages = new JSONArray();
+
+                // 시스템 메시지가 있는지 확인하고 페르소나 추가
+                boolean hasSystemMessage = false;
+
                 for (Map<String, Object> message : mMessages) {
                     JSONObject msgObj = new JSONObject();
-                    for (Map.Entry<String, Object> entry : message.entrySet()) {
-                        msgObj.put(entry.getKey(), entry.getValue());
+
+                    // 시스템 메시지이고 페르소나가 있으면 추가
+                    if (message.containsKey("role") && "system".equals(message.get("role"))) {
+                        hasSystemMessage = true;
+
+                        for (Map.Entry<String, Object> entry : message.entrySet()) {
+                            // content에 페르소나 추가
+                            if ("content".equals(entry.getKey()) && entry.getValue() instanceof String) {
+                                String content = (String) entry.getValue();
+
+                                if (mPersonaSummary != null && !mPersonaSummary.isEmpty()) {
+                                    content += "\n\n사용자 페르소나: " + mPersonaSummary;
+                                }
+
+                                msgObj.put(entry.getKey(), content);
+                            } else {
+                                msgObj.put(entry.getKey(), entry.getValue());
+                            }
+                        }
+                    } else {
+                        // 일반 메시지는 그대로 추가
+                        for (Map.Entry<String, Object> entry : message.entrySet()) {
+                            msgObj.put(entry.getKey(), entry.getValue());
+                        }
                     }
+
                     messages.put(msgObj);
                 }
+
+                // 시스템 메시지가 없으면 추가
+                if (!hasSystemMessage) {
+                    JSONObject systemMsg = new JSONObject();
+                    systemMsg.put("role", "system");
+
+                    // 페르소나가 있으면 시스템 메시지에 추가
+                    if (mPersonaSummary != null && !mPersonaSummary.isEmpty()) {
+                        String enhancedSystemMessage = mSystemMessage + "\n\n사용자 페르소나: " + mPersonaSummary;
+                        systemMsg.put("content", enhancedSystemMessage);
+                    } else {
+                        systemMsg.put("content", mSystemMessage);
+                    }
+
+                    // 시스템 메시지를 맨 앞에 추가
+                    messages.put(0, systemMsg);
+                }
+
                 request.put("messages", messages);
             }
 

@@ -50,7 +50,8 @@ dependencies {
 
     // 한국어 텍스트 인식 추가
     implementation("com.google.mlkit:text-recognition-korean:16.0.0")
-
+    // Gson
+    implementation("com.google.code.gson:gson:2.10.1")
     // 선택적: 다른 언어 지원이 필요한 경우
     // implementation("com.google.mlkit:text-recognition-chinese:16.0.0")
     // implementation("com.google.mlkit:text-recognition-japanese:16.0.0")

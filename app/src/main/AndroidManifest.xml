@@ -70,7 +70,11 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
-
+        <!-- 페르소나 설정 액티비티 추가 -->
+        <activity
+            android:name=".modules.persona.ui.UserPersonaSetupActivity"
+            android:label="사용자 페르소나 설정"
+            android:exported="false" />
         <!-- 플로팅 버튼 서비스 -->
         <service
             android:name=".modules.floating.FloatingButtonService"

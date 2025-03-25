@@ -1,3 +1,4 @@
+// 파일 경로: app/src/main/java/com/siusiu/screenshot/MainActivity.java
 package com.siusiu.screenshot;
 
 import android.app.Activity;
@@ -23,6 +24,8 @@ import androidx.core.content.ContextCompat;
 
 import com.siusiu.screenshot.modules.floating.FloatingButtonService;
 import com.siusiu.screenshot.modules.input.AutoInputService;
+import com.siusiu.screenshot.modules.persona.repo.UserPersonaRepository;
+import com.siusiu.screenshot.modules.persona.ui.UserPersonaSetupActivity;
 import com.siusiu.screenshot.test.TestAutoInputActivity;
 import com.siusiu.screenshot.test.TestFloatingButtonActivity;
 import com.siusiu.screenshot.utils.Constants;
@@ -37,20 +40,26 @@ import com.siusiu.screenshot.utils.StorageUtil;
 public class MainActivity extends AppCompatActivity implements FloatingButtonService.OnRequestMediaProjectionListener {
     private static final String TAG = "MainActivity";
     private static final int MEDIA_PROJECTION_REQUEST_CODE = 1000;
-    
+
     // 디버그 모드에서만 표시되는 테스트 버튼
     private Button btnTestAutoInput;
     private Button btnTestFloatingButton;
     private Button btnStartService;
-    
+
     // 서비스 관련 변수
     private FloatingButtonService mFloatingButtonService;
     private boolean mIsBound = false;
     private boolean mServiceStarted = false;  // 서비스 시작 여부 추적
-    
+
+    // 페르소나 리포지토리
+    private UserPersonaRepository mPersonaRepository;
+
     // 미디어 프로젝션 결과 처리기
     private ActivityResultLauncher<Intent> mMediaProjectionLauncher;
-    
+
+    // 페르소나 설정 진행 중 여부 플래그
+    private boolean mIsPersonaSetupInProgress = false;
+
     /**
      * 서비스 연결을 관리하는 ServiceConnection 구현
      */
@@ -58,19 +67,19 @@ public class MainActivity extends AppCompatActivity implements FloatingButtonSer
         @Override
         public void onServiceConnected(ComponentName name, IBinder service) {
             LogUtil.d(TAG, "FloatingButtonService 연결됨");
-            
+
             FloatingButtonService.LocalBinder binder =
                     (FloatingButtonService.LocalBinder) service;
             mFloatingButtonService = binder.getService();
-            
+
             // 중요: 미디어 프로젝션 리스너 설정
             mFloatingButtonService.setOnRequestMediaProjectionListener(MainActivity.this);
             mIsBound = true;
-            
-            Toast.makeText(MainActivity.this, 
+
+            Toast.makeText(MainActivity.this,
                     "플로팅 버튼 서비스가 연결되었습니다", Toast.LENGTH_SHORT).show();
         }
-        
+
         @Override
         public void onServiceDisconnected(ComponentName name) {
             LogUtil.d(TAG, "FloatingButtonService 연결 해제됨");
@@ -85,7 +94,7 @@ public class MainActivity extends AppCompatActivity implements FloatingButtonSer
         setContentView(R.layout.activity_main);
 
         LogUtil.i(TAG, "MainActivity 생성됨");
-        
+
         // 유틸리티 초기화
         initializeUtils();
 
@@ -94,24 +103,51 @@ public class MainActivity extends AppCompatActivity implements FloatingButtonSer
 
         // 디버그 모드에 따른 테스트 버튼 표시 여부 설정
         setupDebugFeatures();
-        
+
         // 미디어 프로젝션 결과 처리기 등록
         registerMediaProjectionLauncher();
-        
-        // 기본 시작 로직
-        checkAndStartService();
+
+        // 페르소나 리포지토리 초기화
+        mPersonaRepository = new UserPersonaRepository(this);
+
+        // 사용자 페르소나 확인
+        checkUserPersona();
     }
-    
+
+    /**
+     * 사용자 페르소나 확인
+     */
+    private void checkUserPersona() {
+        mPersonaRepository.hasPersona(hasPersona -> {
+            // UI 스레드에서 결과 처리
+            runOnUiThread(() -> {
+                if (!hasPersona && !mIsPersonaSetupInProgress) {
+                    // 페르소나가 없고 설정 중이 아니면 설정 화면으로 이동
+                    LogUtil.d(TAG, "페르소나가 없어 설정 화면으로 이동합니다");
+                    Toast.makeText(MainActivity.this,
+                            "사용자 페르소나 설정이 필요합니다", Toast.LENGTH_LONG).show();
+                    mIsPersonaSetupInProgress = true;
+                    UserPersonaSetupActivity.start(MainActivity.this);
+                } else if (hasPersona) {
+                    // 페르소나가 있으면 기본 시작 로직
+                    LogUtil.d(TAG, "페르소나가 있습니다. 서비스 시작을 확인합니다");
+                    mIsPersonaSetupInProgress = false;
+                    checkAndStartService();
+                }
+            });
+        });
+    }
+
     /**
      * 유틸리티 초기화
      */
     private void initializeUtils() {
         // LogUtil 초기화
         LogUtil.setLogLevel(Constants.DEFAULT_LOG_LEVEL);
-        
+
         // ImageUtil 초기화
         ImageUtil.init(getApplicationContext());
-        
+
         // StorageUtil 초기화
         StorageUtil.init(getApplicationContext());
     }
@@ -124,13 +160,13 @@ public class MainActivity extends AppCompatActivity implements FloatingButtonSer
         btnTestAutoInput = findViewById(R.id.btnTestAutoInput);
         btnTestFloatingButton = findViewById(R.id.btnTestFloatingButton);
         btnStartService = findViewById(R.id.btnStartService);
-        
+
         // 서비스 시작 버튼 설정
         if (btnStartService != null) {
             btnStartService.setOnClickListener(v -> startFloatingButtonService());
         }
     }
-    
+
     /**
      * 미디어 프로젝션 결과 처리기 등록
      */
@@ -152,27 +188,27 @@ public class MainActivity extends AppCompatActivity implements FloatingButtonSer
                     }
                 });
     }
-    
+
     /**
      * 플로팅 버튼 서비스 필요한 권한 확인 및 시작
      */
     private void checkAndStartService() {
         // 접근성 서비스 실행 여부 확인
         boolean isAutoInputServiceEnabled = AutoInputService.isServiceEnabled(this);
-        
+
         if (!isAutoInputServiceEnabled) {
             Toast.makeText(this, "자동 입력 서비스를 활성화해주세요", Toast.LENGTH_LONG).show();
             openAccessibilitySettings();
             return;
         }
-        
+
         // 오버레이 권한 확인
         if (!Settings.canDrawOverlays(this)) {
             Toast.makeText(this, "화면 오버레이 권한이 필요합니다", Toast.LENGTH_LONG).show();
             openOverlaySettings();
             return;
         }
-        
+
         // 저장소 권한 확인
         if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
                 != PackageManager.PERMISSION_GRANTED) {
@@ -181,11 +217,11 @@ public class MainActivity extends AppCompatActivity implements FloatingButtonSer
                     100);
             return;
         }
-        
+
         // 모든 권한이 있으면 서비스 시작
         startFloatingButtonService();
     }
-    
+
     /**
      * 접근성 설정 화면 열기
      */
@@ -193,7 +229,7 @@ public class MainActivity extends AppCompatActivity implements FloatingButtonSer
         Intent intent = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
         startActivity(intent);
     }
-    
+
     /**
      * 오버레이 설정 화면 열기
      */
@@ -201,34 +237,34 @@ public class MainActivity extends AppCompatActivity implements FloatingButtonSer
         Intent intent = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION);
         startActivity(intent);
     }
-    
+
     /**
      * 플로팅 버튼 서비스 시작
      */
     private void startFloatingButtonService() {
         LogUtil.d(TAG, "플로팅 버튼 서비스 시작 시도");
-        
+
         // 서비스가 이미 바인딩되어 있는지 확인
         if (mIsBound && mFloatingButtonService != null) {
             LogUtil.d(TAG, "서비스가 이미 바인딩되어 있습니다");
             Toast.makeText(this, "서비스가 이미 실행 중입니다", Toast.LENGTH_SHORT).show();
             return;
         }
-        
+
         // 서비스 시작
         Intent intent = new Intent(this, FloatingButtonService.class);
-        
+
         // 서비스가 아직 시작되지 않았으면 시작
         if (!mServiceStarted) {
             LogUtil.d(TAG, "서비스 시작");
             startService(intent);
             mServiceStarted = true;
         }
-        
+
         // 서비스 바인딩
         LogUtil.d(TAG, "서비스 바인딩 시도");
         boolean bindSuccess = bindService(intent, mServiceConnection, Context.BIND_AUTO_CREATE);
-        
+
         if (bindSuccess) {
             LogUtil.d(TAG, "서비스 바인딩 성공");
             Toast.makeText(this, "플로팅 버튼 서비스 바인딩 중...", Toast.LENGTH_SHORT).show();
@@ -264,44 +300,64 @@ public class MainActivity extends AppCompatActivity implements FloatingButtonSer
             btnTestFloatingButton.setVisibility(View.GONE);
         }
     }
-    
+
     /**
      * 미디어 프로젝션 권한 요청 (OnRequestMediaProjectionListener 구현)
      */
     @Override
     public void onRequestMediaProjection() {
         LogUtil.d(TAG, "미디어 프로젝션 권한 요청");
-        
+
         if (mFloatingButtonService == null) {
             LogUtil.e(TAG, "FloatingButtonService가 바인딩되지 않았습니다");
             Toast.makeText(this, "서비스가 연결되지 않았습니다. 서비스를 다시 시작해주세요.", Toast.LENGTH_SHORT).show();
-            
+
             // 서비스 재연결 시도
             startFloatingButtonService();
             return;
         }
-        
+
         // 미디어 프로젝션 매니저 초기화
         MediaProjectionManager projectionManager =
                 (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
-        
+
         // 미디어 프로젝션 요청 인텐트
         Intent intent = projectionManager.createScreenCaptureIntent();
-        
+
         // 결과 처리기로 권한 요청
         mMediaProjectionLauncher.launch(intent);
     }
-    
+
     @Override
     protected void onResume() {
         super.onResume();
         LogUtil.d(TAG, "MainActivity 화면에 표시됨");
-        
+
         // 액티비티가 재개될 때 서비스 연결 상태 확인
         if (mServiceStarted && !mIsBound) {
             LogUtil.d(TAG, "서비스가 시작되었지만 바인딩되지 않음 - 재바인딩 시도");
             Intent intent = new Intent(this, FloatingButtonService.class);
             bindService(intent, mServiceConnection, Context.BIND_AUTO_CREATE);
+        }
+
+        // 페르소나 설정 활동이 완료되었는지 확인
+        if (mIsPersonaSetupInProgress) {
+            mPersonaRepository.hasPersona(hasPersona -> {
+                if (hasPersona) {
+                    // 페르소나 설정이 완료된 경우
+                    LogUtil.d(TAG, "페르소나 설정이 완료되었습니다");
+                    mIsPersonaSetupInProgress = false;
+                    runOnUiThread(() -> {
+                        Toast.makeText(MainActivity.this,
+                                "페르소나 설정이 완료되었습니다. 서비스를 시작합니다.", Toast.LENGTH_SHORT).show();
+                        checkAndStartService();
+                    });
+                } else {
+                    // 페르소나가 여전히 없는 경우 - 아마도 사용자가 설정을 완료하지 않음
+                    LogUtil.d(TAG, "페르소나 설정이 완료되지 않았습니다");
+                    // 다시 확인하지 않도록 플래그를 유지
+                }
+            });
         }
     }
 
@@ -314,14 +370,14 @@ public class MainActivity extends AppCompatActivity implements FloatingButtonSer
     @Override
     protected void onDestroy() {
         LogUtil.d(TAG, "MainActivity 종료됨");
-        
+
         // 서비스 연결 해제
         if (mIsBound) {
             LogUtil.d(TAG, "서비스 바인딩 해제");
             unbindService(mServiceConnection);
             mIsBound = false;
         }
-        
+
         super.onDestroy();
     }
 }
