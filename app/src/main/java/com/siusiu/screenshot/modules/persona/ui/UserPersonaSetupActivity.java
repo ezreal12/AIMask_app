@@ -4,6 +4,7 @@ package com.siusiu.screenshot.modules.persona.ui;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
+import android.os.Handler;
 import android.view.View;
 import android.widget.Button;
 import android.widget.TextView;
@@ -317,10 +318,28 @@ public class UserPersonaSetupActivity extends AppCompatActivity {
      * 메인 액티비티로 이동
      */
     private void navigateToMainActivity() {
-        Intent intent = new Intent(this, MainActivity.class);
-        intent.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        startActivity(intent);
-        finish();
+        // 완료 버튼 중복 클릭 방지
+        btnNext.setEnabled(false);
+        
+        // 정상적으로 저장되었는지 확인
+        personaRepository.hasPersona(hasPersona -> {
+            if (hasPersona) {
+                Intent intent = new Intent(this, MainActivity.class);
+                intent.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                startActivity(intent);
+                finish();
+            } else {
+                // 저장 실패 시 재시도
+                LogUtil.w(TAG, "페르소나가 저장되지 않았습니다. 다시 저장을 시도합니다.");
+                savePersona();
+                Toast.makeText(this, "설정 저장 중입니다. 잠시만 기다려주세요.", Toast.LENGTH_SHORT).show();
+                
+                // 버튼 다시 활성화
+                new Handler().postDelayed(() -> {
+                    btnNext.setEnabled(true);
+                }, 1500);
+            }
+        });
     }
 
     /**
@@ -515,55 +534,71 @@ public class UserPersonaSetupActivity extends AppCompatActivity {
         currentFragment = fragment;
         replaceFragment(fragment);
 
-        // 프래그먼트 뷰가 생성된 후 결과 표시 (NPE 방지를 위한 안전한 처리)
-        if (fragment == null || fragment.getView() == null) {
-            LogUtil.e(TAG, "결과 화면 표시 오류: 프래그먼트 또는 뷰가 null입니다");
-
-            // 기본 결과 화면 처리 (토스트로 알림)
-            Toast.makeText(this, "페르소나 분석이 완료되었습니다.", Toast.LENGTH_SHORT).show();
-            btnNext.setText("완료");
-            return;
-        }
-
-        fragment.getView().post(() -> {
-            if (resultPersona != null) {
-                try {
-                    TextView tvPersonaSummary = fragment.getView().findViewById(R.id.tvPersonaSummary);
-                    TextView tvCommunicationStyle = fragment.getView().findViewById(R.id.tvCommunicationStyle);
-
-                    if (tvPersonaSummary != null) {
-                        tvPersonaSummary.setText(resultPersona.getPersonaSummary());
-                    }
-
-                    // 커뮤니케이션 스타일 요약
-                    if (tvCommunicationStyle != null) {
-                        StringBuilder styleBuilder = new StringBuilder();
-                        styleBuilder.append("• 메시지 스타일: ")
-                                .append(questionAnswers.getOrDefault("메시지 작성 시 주로 어떤 스타일을 선호하시나요?", "상황에 따라 다름"))
-                                .append("\n");
-
-                        styleBuilder.append("• 이모티콘 사용: ")
-                                .append(questionAnswers.getOrDefault("이모티콘이나 이모지를 얼마나 자주 사용하시나요?", "가끔 사용"))
-                                .append("\n");
-
-                        styleBuilder.append("• 문체: ")
-                                .append(questionAnswers.getOrDefault("메시지에서 존댓말과 반말 중 주로 어떤 것을 사용하시나요?", "상대방에 따라 다름"))
-                                .append("\n");
-
-                        styleBuilder.append("• 줄임말 사용: ")
-                                .append(questionAnswers.getOrDefault("메시지에 줄임말(ㅇㅇ, ㄱㄱ 등)을 얼마나 자주 사용하시나요?", "가끔 사용"));
-
-                        tvCommunicationStyle.setText(styleBuilder.toString());
-                    }
-                } catch (Exception e) {
-                    LogUtil.e(TAG, "결과 화면 UI 갱신 중 오류: " + e.getMessage(), e);
-                }
-            }
-        });
-
         // 진행 상황 업데이트
         currentStep = STEP_RESULT;
         updateProgress();
+        
+        // 버튼 텍스트 업데이트
+        btnNext.setText("완료");
+        btnNext.setEnabled(true);
+
+        // 프래그먼트 뷰가 생성된 후에 결과 표시를 위해 post 사용
+        View fragmentView = fragment.getView();
+        if (fragmentView != null) {
+            fragmentView.post(() -> updateResultView(fragmentView));
+        } else {
+            // 뷰가 아직 생성되지 않은 경우를 대비해 지연 처리
+            new Handler().postDelayed(() -> {
+                View view = fragment.getView();
+                if (view != null) {
+                    updateResultView(view);
+                } else {
+                    LogUtil.e(TAG, "결과 화면 표시 오류: 프래그먼트 뷰가 null입니다");
+                    Toast.makeText(this, "페르소나 분석이 완료되었습니다.", Toast.LENGTH_SHORT).show();
+                }
+            }, 300);
+        }
+    }
+
+    private void updateResultView(View view) {
+        if (resultPersona != null) {
+            try {
+                TextView tvPersonaSummary = view.findViewById(R.id.tvPersonaSummary);
+                TextView tvCommunicationStyle = view.findViewById(R.id.tvCommunicationStyle);
+
+                if (tvPersonaSummary != null) {
+                    String summary = resultPersona.getPersonaSummary();
+                    if (summary != null && !summary.isEmpty()) {
+                        tvPersonaSummary.setText(summary);
+                    } else {
+                        tvPersonaSummary.setText("기본 페르소나: 설문 응답을 바탕으로 생성되었습니다.");
+                    }
+                }
+
+                // 커뮤니케이션 스타일 요약
+                if (tvCommunicationStyle != null) {
+                    StringBuilder styleBuilder = new StringBuilder();
+                    styleBuilder.append("• 메시지 스타일: ")
+                            .append(questionAnswers.getOrDefault("메시지 작성 시 주로 어떤 스타일을 선호하시나요?", "상황에 따라 다름"))
+                            .append("\n");
+
+                    styleBuilder.append("• 이모티콘 사용: ")
+                            .append(questionAnswers.getOrDefault("이모티콘이나 이모지를 얼마나 자주 사용하시나요?", "가끔 사용"))
+                            .append("\n");
+
+                    styleBuilder.append("• 문체: ")
+                            .append(questionAnswers.getOrDefault("메시지에서 존댓말과 반말 중 주로 어떤 것을 사용하시나요?", "상대방에 따라 다름"))
+                            .append("\n");
+
+                    styleBuilder.append("• 줄임말 사용: ")
+                            .append(questionAnswers.getOrDefault("메시지에 줄임말(ㅇㅇ, ㄱㄱ 등)을 얼마나 자주 사용하시나요?", "가끔 사용"));
+
+                    tvCommunicationStyle.setText(styleBuilder.toString());
+                }
+            } catch (Exception e) {
+                LogUtil.e(TAG, "결과 화면 UI 갱신 중 오류: " + e.getMessage(), e);
+            }
+        }
     }
 
     /**

@@ -118,27 +118,67 @@ public class APIClient {
                 // 프롬프트 준비 - 추출된 텍스트가 질문/메시지임을 명확히 하기
                 String enhancedPrompt = "The following is a message or question that needs a response:\n\n" + extractedText;
 
-                // 압축된 페르소나 정보 구성
+                // 페르소나 정보를 OCR 텍스트와 관련성 있게 구성
                 StringBuilder personaInfo = new StringBuilder();
                 personaInfo.append(personaSummary);
                 
-                // JSON 형식의 페르소나 특성 추가
-                if (persona.getPersonalityTraits() != null && !persona.getPersonalityTraits().isEmpty()) {
-                    personaInfo.append("\n성격 특성: ").append(persona.getPersonalityTraits());
+                // OCR 텍스트와 관련된 페르소나 정보를 선별하여 추가
+                personaInfo.append("\n\n### 기본 정보 ###");
+                
+                // 인구통계학적 정보는 매우 간결하게만 포함
+                if (persona.getAgeGroup() != null && !persona.getAgeGroup().isEmpty()) {
+                    personaInfo.append("\n연령대: ").append(persona.getAgeGroup());
+                }
+                
+                if (persona.getOccupation() != null && !persona.getOccupation().isEmpty()) {
+                    personaInfo.append("\n직업: ").append(persona.getOccupation());
+                }
+                
+                // 핵심 커뮤니케이션 스타일 정보 추가
+                personaInfo.append("\n\n### 커뮤니케이션 스타일 ###");
+                
+                if (persona.getMessageStyle() != null && !persona.getMessageStyle().isEmpty()) {
+                    personaInfo.append("\n메시지 스타일: ").append(persona.getMessageStyle());
+                }
+                
+                if (persona.getFormality() != null && !persona.getFormality().isEmpty()) {
+                    personaInfo.append("\n격식 수준: ").append(persona.getFormality());
                 }
                 
                 if (persona.getWritingPatterns() != null && !persona.getWritingPatterns().isEmpty()) {
-                    personaInfo.append("\n글쓰기 스타일: ").append(persona.getWritingPatterns());
+                    personaInfo.append("\n글쓰기 패턴: ").append(persona.getWritingPatterns());
                 }
                 
-                // 자주 사용하는 구문 추가
+                // 자주 사용하는 구문과 이모티콘
                 if (persona.getCommonPhrases() != null && !persona.getCommonPhrases().isEmpty()) {
                     personaInfo.append("\n자주 사용하는 표현: ")
                             .append(String.join(", ", persona.getCommonPhrases()));
                 }
+                
+                if (persona.getFavoriteEmoticons() != null && !persona.getFavoriteEmoticons().isEmpty()) {
+                    personaInfo.append("\n선호 이모티콘: ")
+                            .append(String.join(" ", persona.getFavoriteEmoticons()));
+                }
+                
+                // 성격 특성 및 관심사는 선별적으로 추가
+                personaInfo.append("\n\n### 성격 및 관심사 ###");
+                
+                if (persona.getPersonalityTraits() != null && !persona.getPersonalityTraits().isEmpty()) {
+                    personaInfo.append("\n성격 특성: ").append(persona.getPersonalityTraits());
+                }
+                
+                if (persona.getInterestTopics() != null && !persona.getInterestTopics().isEmpty()) {
+                    personaInfo.append("\n관심 주제: ")
+                            .append(String.join(", ", persona.getInterestTopics()));
+                }
+                
+                if (persona.getHumorUsage() != null && !persona.getHumorUsage().isEmpty()) {
+                    personaInfo.append("\n유머 사용: ").append(persona.getHumorUsage());
+                }
 
                 // 최종 시스템 프롬프트 구성
-                String finalSystemPrompt = systemPrompt + "\n\nUser Persona: " + personaInfo.toString();
+                String finalSystemPrompt = systemPrompt + "\n\nUser Persona:\n" + personaInfo.toString() + 
+                        "\n\nNote: Focus only on persona aspects that are relevant to the OCR text content.";
 
                 LogUtil.d(TAG, "LLM 요청 전송 중. 압축된 페르소나 정보 사용.");
 
