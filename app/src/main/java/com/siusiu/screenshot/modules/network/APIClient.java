@@ -85,89 +85,128 @@ public class APIClient {
     public void processExtractedText(String extractedText, APICallback callback) {
         mExecutor.execute(() -> {
             try {
-                // 페르소나 로드
-                loadUserPersonaIfNeeded(() -> {
-                    // LLM 요청 구성
-                    String model = Constants.DEFAULT_LLM_MODEL;
+                // 페르소나 즉시 로드 (매번 새로 로드하여 최신 상태 유지)
+                UserPersonaRepository repository = UserPersonaRepository.getInstanceWithoutContext();
+                if (repository == null) {
+                    LogUtil.w(TAG, "페르소나 리포지토리를 사용할 수 없습니다. 페르소나 없이 진행합니다.");
+                    processWithoutPersona(extractedText, callback);
+                    return;
+                }
+                
+                // 동기적으로 페르소나 로드
+                UserPersona persona = repository.getPersonaSync();
+                if (persona == null) {
+                    LogUtil.w(TAG, "페르소나 정보가 없습니다. 페르소나 없이 진행합니다.");
+                    processWithoutPersona(extractedText, callback);
+                    return;
+                }
+                
+                LogUtil.d(TAG, "로컬에서 페르소나 정보를 로드했습니다.");
 
-                    // 사용자 연기를 위한 시스템 프롬프트 사용
-                    String systemPrompt = Constants.USER_IMPERSONATION_PROMPT;
+                // LLM 요청 구성
+                String model = Constants.DEFAULT_LLM_MODEL;
 
-                    // 페르소나 요약 및 상세 정보
-                    String personaSummary = (mUserPersona != null) ? mUserPersona.getPersonaSummary() : null;
+                // 사용자 연기를 위한 시스템 프롬프트 사용
+                String systemPrompt = Constants.USER_IMPERSONATION_PROMPT;
 
-                    // 프롬프트 준비 - 추출된 텍스트가 질문/메시지임을 명확히 하기
-                    String enhancedPrompt = "The following is a message or question that needs a response:\n\n" + extractedText;
+                // 페르소나 요약 및 상세 정보
+                String personaSummary = persona.getPersonaSummary();
+                if (personaSummary == null || personaSummary.isEmpty()) {
+                    personaSummary = "일반적인 사용자";
+                }
 
-                    // 추가 페르소나 정보 수집 (있는 경우)
-                    StringBuilder additionalPersonaInfo = new StringBuilder();
-                    if (mUserPersona != null) {
-                        // 자주 사용하는 구문 추가
-                        if (mUserPersona.getCommonPhrases() != null && !mUserPersona.getCommonPhrases().isEmpty()) {
-                            additionalPersonaInfo.append("\nFrequently used phrases: ")
-                                    .append(String.join(", ", mUserPersona.getCommonPhrases()));
-                        }
+                // 프롬프트 준비 - 추출된 텍스트가 질문/메시지임을 명확히 하기
+                String enhancedPrompt = "The following is a message or question that needs a response:\n\n" + extractedText;
 
-                        // 작성 패턴 정보 추가
-                        if (mUserPersona.getWritingPatterns() != null && !mUserPersona.getWritingPatterns().isEmpty()) {
-                            additionalPersonaInfo.append("\nWriting patterns: ")
-                                    .append(mUserPersona.getWritingPatterns());
-                        }
-                    }
+                // 압축된 페르소나 정보 구성
+                StringBuilder personaInfo = new StringBuilder();
+                personaInfo.append(personaSummary);
+                
+                // JSON 형식의 페르소나 특성 추가
+                if (persona.getPersonalityTraits() != null && !persona.getPersonalityTraits().isEmpty()) {
+                    personaInfo.append("\n성격 특성: ").append(persona.getPersonalityTraits());
+                }
+                
+                if (persona.getWritingPatterns() != null && !persona.getWritingPatterns().isEmpty()) {
+                    personaInfo.append("\n글쓰기 스타일: ").append(persona.getWritingPatterns());
+                }
+                
+                // 자주 사용하는 구문 추가
+                if (persona.getCommonPhrases() != null && !persona.getCommonPhrases().isEmpty()) {
+                    personaInfo.append("\n자주 사용하는 표현: ")
+                            .append(String.join(", ", persona.getCommonPhrases()));
+                }
 
-                    // 최종 시스템 프롬프트 구성
-                    String finalSystemPrompt = systemPrompt;
-                    if (personaSummary != null && !personaSummary.isEmpty()) {
-                        finalSystemPrompt += "\n\nUser Persona: " + personaSummary;
+                // 최종 시스템 프롬프트 구성
+                String finalSystemPrompt = systemPrompt + "\n\nUser Persona: " + personaInfo.toString();
 
-                        if (additionalPersonaInfo.length() > 0) {
-                            finalSystemPrompt += "\n" + additionalPersonaInfo.toString();
-                        }
-                    }
+                LogUtil.d(TAG, "LLM 요청 전송 중. 압축된 페르소나 정보 사용.");
 
-                    // 요청 빌더 생성
-                    LLMRequestBuilder requestBuilder = new LLMRequestBuilder()
-                            .setModel(model)
-                            .setPrompt(enhancedPrompt)
-                            .setSystemMessage(finalSystemPrompt);
+                // 비동기 API 호출
+                mOllamaApiService.generateCompletionAsync(
+                        model,
+                        enhancedPrompt,
+                        finalSystemPrompt,
+                        getDefaultOptions(),
+                        new OllamaApiService.OllamaApiCallback() {
+                            @Override
+                            public void onSuccess(String response) {
+                                // 응답 파싱
+                                String parsedResponse = parseResponse(response);
+                                LogUtil.d(TAG, "LLM 사용자 연기 응답: " + parsedResponse.substring(0, Math.min(100, parsedResponse.length())));
+                                callback.onSuccess(parsedResponse);
+                            }
 
-                    // 옵션 설정 - 실제 사용자 스타일을 모방할 수 있도록 온도 조정
-                    Map<String, Object> options = new HashMap<>();
-                    options.put("temperature", 0.8);  // 약간 더 창의적인 응답을 위해 온도 상향
-                    options.put("top_p", 0.95);       // 더 다양한 표현 허용
-                    options.put("max_tokens", 800);   // 응답 길이 적절히 제한
-
-                    LogUtil.d(TAG, "LLM 요청 전송 중. 시스템 프롬프트: " + finalSystemPrompt.substring(0, Math.min(200, finalSystemPrompt.length())) + "...");
-                    LogUtil.d(TAG, "추출된 텍스트: " + extractedText.substring(0, Math.min(200, extractedText.length())) + "...");
-
-                    // 비동기 API 호출
-                    mOllamaApiService.generateCompletionAsync(
-                            model,
-                            enhancedPrompt,
-                            finalSystemPrompt,
-                            options,
-                            new OllamaApiService.OllamaApiCallback() {
-                                @Override
-                                public void onSuccess(String response) {
-                                    // 응답 파싱
-                                    String parsedResponse = parseResponse(response);
-                                    LogUtil.d(TAG, "LLM 사용자 연기 응답: " + parsedResponse.substring(0, Math.min(100, parsedResponse.length())));
-                                    callback.onSuccess(parsedResponse);
-                                }
-
-                                @Override
-                                public void onFailure(String errorMessage) {
-                                    LogUtil.e(TAG, "LLM 응답 실패: " + errorMessage);
-                                    callback.onFailure("서버로부터 응답을 받지 못했습니다. 연결을 확인하세요.");
-                                }
-                            });
-                });
+                            @Override
+                            public void onFailure(String errorMessage) {
+                                LogUtil.e(TAG, "LLM 응답 실패: " + errorMessage);
+                                callback.onFailure("서버로부터 응답을 받지 못했습니다. 연결을 확인하세요.");
+                            }
+                        });
             } catch (Exception e) {
                 LogUtil.e(TAG, "LLM API 호출 오류: " + e.getMessage(), e);
                 callback.onFailure("API 호출 중 오류 발생: " + e.getMessage());
             }
         });
     }
+    
+    /**
+     * 페르소나 없이 요청 처리
+     */
+    private void processWithoutPersona(String extractedText, APICallback callback) {
+        String model = Constants.DEFAULT_LLM_MODEL;
+        String systemPrompt = Constants.USER_IMPERSONATION_PROMPT;
+        String enhancedPrompt = "The following is a message or question that needs a response:\n\n" + extractedText;
+        
+        mOllamaApiService.generateCompletionAsync(
+                model,
+                enhancedPrompt,
+                systemPrompt,
+                getDefaultOptions(),
+                new OllamaApiService.OllamaApiCallback() {
+                    @Override
+                    public void onSuccess(String response) {
+                        callback.onSuccess(parseResponse(response));
+                    }
+
+                    @Override
+                    public void onFailure(String errorMessage) {
+                        callback.onFailure("서버로부터 응답을 받지 못했습니다: " + errorMessage);
+                    }
+                });
+    }
+    
+    /**
+     * 기본 LLM 옵션 반환
+     */
+    private Map<String, Object> getDefaultOptions() {
+        Map<String, Object> options = new HashMap<>();
+        options.put("temperature", 0.8);  // 약간 더 창의적인 응답을 위해 온도 상향
+        options.put("top_p", 0.95);       // 더 다양한 표현 허용
+        options.put("max_tokens", 800);   // 응답 길이 적절히 제한
+        return options;
+    }
+
     /**
      * 사용자 페르소나를 로드합니다 (필요한 경우).
      * @param onComplete 로드 완료 시 호출할 콜백
