@@ -64,7 +64,7 @@ public class PersonaAnalyzer {
                 JSONObject personaData = compressPersonaData(questionAnswers, exampleResponses);
                 String compressedData = personaData.toString();
                 
-                LogUtil.d(TAG, "압축된 페르소나 데이터 준비 완료: " + compressedData.substring(0, Math.min(100, compressedData.length())) + "...");
+                LogUtil.d(TAG, "압축된 페르소나 데이터 준비 완료: " + compressedData);
                 
                 // LLM 시스템 프롬프트 준비
                 String systemPrompt = "당신은 사용자의 메시징 스타일을 분석하여 자연어로 된 페르소나를 생성하는 전문가입니다. "
@@ -90,7 +90,7 @@ public class PersonaAnalyzer {
                                 try {
                                     // LLM 응답 파싱
                                     String personaText = parseResponse(response);
-                                    LogUtil.d(TAG, "LLM 페르소나 분석 결과: " + personaText.substring(0, Math.min(100, personaText.length())) + "...");
+                                    LogUtil.d(TAG, "LLM 페르소나 분석 결과: " + personaText);
                                     
                                     // UserPersona 객체 생성
                                     UserPersona persona = createPersonaFromText(personaText, questionAnswers, exampleResponses);

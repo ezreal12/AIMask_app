@@ -125,35 +125,11 @@ public class UserPersonaSetupActivity extends AppCompatActivity {
                 false
         ));
 
-        basicQuestions.add(new QuestionData(
-                "기본 정보",
-                "직업이나 학업 분야를 알려주세요.",
-                null,
-                false,
-                true
-        ));
-
-        basicQuestions.add(new QuestionData(
-                "기본 정보",
-                "주로 사용하는 메신저나 채팅 앱은 무엇인가요?",
-                new String[]{"카카오톡", "라인", "텔레그램", "페이스북 메신저", "인스타그램 DM", "기타"},
-                true,
-                false
-        ));
-
-        basicQuestions.add(new QuestionData(
-                "기본 정보",
-                "하루에 메시지를 얼마나 자주 보내시나요?",
-                new String[]{"거의 보내지 않음", "가끔 (5-10개)", "자주 (10-30개)", "매우 자주 (30개 이상)"},
-                false,
-                false
-        ));
-
         // 커뮤니케이션 스타일 질문
         communicationQuestions.add(new QuestionData(
                 "커뮤니케이션 스타일",
-                "메시지 작성 시 주로 어떤 스타일을 선호하시나요?",
-                new String[]{"짧고 간결하게", "자세하고 구체적으로", "상황에 따라 다름"},
+                "메시지를 작성할 때 주로 어떤 길이로 작성하시나요?",
+                new String[]{"매우 짧게 (1-2문장)", "적당한 길이로 (3-4문장)", "자세하게 (5문장 이상)"},
                 false,
                 false
         ));
@@ -163,14 +139,6 @@ public class UserPersonaSetupActivity extends AppCompatActivity {
                 "이모티콘이나 이모지를 얼마나 자주 사용하시나요?",
                 new String[]{"거의 사용하지 않음", "가끔 사용", "자주 사용", "매우 자주 사용"},
                 false,
-                false
-        ));
-
-        communicationQuestions.add(new QuestionData(
-                "커뮤니케이션 스타일",
-                "문장을 마칠 때 주로 어떤 표현을 사용하시나요?",
-                new String[]{"말줄임표(...)", "느낌표(!)", "물음표(?)", "특별한 것 없음"},
-                true,
                 false
         ));
 
@@ -192,31 +160,23 @@ public class UserPersonaSetupActivity extends AppCompatActivity {
 
         communicationQuestions.add(new QuestionData(
                 "커뮤니케이션 스타일",
-                "영어나 외국어 표현을 메시지에 얼마나 자주 섞어 쓰시나요?",
-                new String[]{"거의 사용하지 않음", "가끔 사용", "자주 사용", "매우 자주 사용"},
-                false,
+                "문장을 마칠 때 주로 어떤 표현을 사용하시나요? (여러 개 선택 가능)",
+                new String[]{"말줄임표(...)", "느낌표(!)", "물음표(?)", "~", "ㅋㅋ/ㅎㅎ", "특별한 것 없음"},
+                true,
                 false
         ));
 
-        communicationQuestions.add(new QuestionData(
-                "커뮤니케이션 스타일",
-                "맞춤법을 얼마나 신경 쓰시나요?",
-                new String[]{"매우 신경 씀", "어느 정도 신경 씀", "거의 신경 쓰지 않음"},
-                false,
-                false
-        ));
-
-        // 성격 및 관심사 질문
+        // 성격 표현 질문
         personalityQuestions.add(new QuestionData(
-                "성격 및 관심사",
-                "새로운 사람과 대화할 때 주로 어떤 태도를 보이시나요?",
-                new String[]{"적극적이고 활발함", "조용하고 신중함", "상황에 따라 다름"},
+                "성격 표현",
+                "메시지에서 자신의 감정을 얼마나 자주 표현하시나요?",
+                new String[]{"거의 표현하지 않음", "가끔 표현", "자주 표현", "매우 자주 표현"},
                 false,
                 false
         ));
 
         personalityQuestions.add(new QuestionData(
-                "성격 및 관심사",
+                "성격 표현",
                 "대화에서 유머나 농담을 얼마나 자주 사용하시나요?",
                 new String[]{"거의 사용하지 않음", "가끔 사용", "자주 사용", "매우 자주 사용"},
                 false,
@@ -224,25 +184,9 @@ public class UserPersonaSetupActivity extends AppCompatActivity {
         ));
 
         personalityQuestions.add(new QuestionData(
-                "성격 및 관심사",
-                "주로 관심을 갖는 주제나 분야는 무엇인가요?",
-                null,
-                false,
-                true
-        ));
-
-        personalityQuestions.add(new QuestionData(
-                "성격 및 관심사",
-                "온라인에서 정보나 뉴스를 주로 어디서 얻으시나요?",
-                new String[]{"SNS", "뉴스 앱", "포털사이트", "유튜브", "블로그", "기타"},
-                true,
-                false
-        ));
-
-        personalityQuestions.add(new QuestionData(
-                "성격 및 관심사",
-                "대화 중 갈등이나 의견 차이가 있을 때 주로 어떻게 반응하시나요?",
-                new String[]{"솔직하게 의견을 표현", "상대방 의견 존중", "주제 전환", "대화 회피"},
+                "성격 표현",
+                "상대방의 메시지에 얼마나 빨리 응답하시나요?",
+                new String[]{"최대한 빨리 응답", "여유 있을 때 응답", "시간이 좀 걸려도 신중하게 응답"},
                 false,
                 false
         ));
@@ -253,18 +197,8 @@ public class UserPersonaSetupActivity extends AppCompatActivity {
      */
     private void initExamples() {
         exampleMessages.add(new ExampleData(
-                "친구의 약속 요청",
-                "이번 주말에 시간 있어? 우리 오랜만에 만나서 밥 먹자!"
-        ));
-
-        exampleMessages.add(new ExampleData(
-                "업무/학업 관련 질문",
-                "프로젝트 자료 언제까지 보내주실 수 있을까요? 내일 회의 전까지 필요합니다."
-        ));
-
-        exampleMessages.add(new ExampleData(
-                "의견 요청",
-                "요즘 넷플릭스에서 인기 있는 '더 글로리'라는 드라마 봤어? 어땠어?"
+                "일상적인 대화",
+                "오늘 점심 뭐 먹었어?"
         ));
 
         exampleMessages.add(new ExampleData(
@@ -273,18 +207,18 @@ public class UserPersonaSetupActivity extends AppCompatActivity {
         ));
 
         exampleMessages.add(new ExampleData(
-                "불만 상황",
-                "죄송합니다만, 주문하신 상품이 품절되어 배송이 3일 정도 지연될 예정입니다."
-        ));
-
-        exampleMessages.add(new ExampleData(
-                "일상적인 질문",
-                "오늘 점심 뭐 먹었어?"
-        ));
-
-        exampleMessages.add(new ExampleData(
                 "도움 요청",
                 "이 엑셀 파일 어떻게 여는지 알려줄 수 있어? 자꾸 오류가 나서..."
+        ));
+
+        exampleMessages.add(new ExampleData(
+                "약속 잡기",
+                "이번 주말에 시간 있어? 우리 오랜만에 만나서 밥 먹자!"
+        ));
+
+        exampleMessages.add(new ExampleData(
+                "불만 상황",
+                "죄송합니다만, 주문하신 상품이 품절되어 배송이 3일 정도 지연될 예정입니다."
         ));
     }
 
@@ -579,7 +513,7 @@ public class UserPersonaSetupActivity extends AppCompatActivity {
                 if (tvCommunicationStyle != null) {
                     StringBuilder styleBuilder = new StringBuilder();
                     styleBuilder.append("• 메시지 스타일: ")
-                            .append(questionAnswers.getOrDefault("메시지 작성 시 주로 어떤 스타일을 선호하시나요?", "상황에 따라 다름"))
+                            .append(questionAnswers.getOrDefault("메시지를 작성할 때 주로 어떤 길이로 작성하시나요?", "적당한 길이로 (3-4문장)"))
                             .append("\n");
 
                     styleBuilder.append("• 이모티콘 사용: ")
@@ -587,7 +521,7 @@ public class UserPersonaSetupActivity extends AppCompatActivity {
                             .append("\n");
 
                     styleBuilder.append("• 문체: ")
-                            .append(questionAnswers.getOrDefault("메시지에서 존댓말과 반말 중 주로 어떤 것을 사용하시나요?", "상대방에 따라 다름"))
+                            .append(questionAnswers.getOrDefault("메시지에서 존댓말과 반말 중 주로 어떤 것을 사용하시나요?", "주로 존댓말"))
                             .append("\n");
 
                     styleBuilder.append("• 줄임말 사용: ")
@@ -616,10 +550,6 @@ public class UserPersonaSetupActivity extends AppCompatActivity {
 
         if (questionAnswers.containsKey("성별을 알려주세요.")) {
             persona.setGender(questionAnswers.get("성별을 알려주세요."));
-        }
-
-        if (questionAnswers.containsKey("직업이나 학업 분야를 알려주세요.")) {
-            persona.setOccupation(questionAnswers.get("직업이나 학업 분야를 알려주세요."));
         }
 
         // 예시 응답 저장
@@ -680,7 +610,7 @@ public class UserPersonaSetupActivity extends AppCompatActivity {
                 progressText = "커뮤니케이션 스타일 (" + (currentQuestionIndex + 1) + "/" + communicationQuestions.size() + ")";
                 break;
             case STEP_QUESTIONS_PERSONALITY:
-                progressText = "성격 및 관심사 (" + (currentQuestionIndex + 1) + "/" + personalityQuestions.size() + ")";
+                progressText = "성격 표현 (" + (currentQuestionIndex + 1) + "/" + personalityQuestions.size() + ")";
                 break;
             case STEP_EXAMPLES:
                 progressText = "예시 응답 (" + (currentQuestionIndex + 1) + "/" + exampleMessages.size() + ")";

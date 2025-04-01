@@ -198,8 +198,7 @@ public class OCRProcessor {
             extractedText = extractedText.substring(0, Constants.MAX_TEXT_LENGTH);
         }
 
-        LogUtil.d(TAG, "추출된 텍스트 (일부): " +
-                (extractedText.length() > 100 ? extractedText.substring(0, 100) + "..." : extractedText));
+        LogUtil.d(TAG, "추출된 텍스트: " + extractedText);
 
         return extractedText;
     }

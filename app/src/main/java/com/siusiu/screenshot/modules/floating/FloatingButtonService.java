@@ -292,7 +292,7 @@ public class FloatingButtonService extends Service implements ButtonLayoutManage
                             return;
                         }
 
-                        LogUtil.d(TAG, "텍스트 추출 성공: " + extractedText.substring(0, Math.min(100, extractedText.length())) + "...");
+                        LogUtil.d(TAG, "텍스트 추출 성공: " + extractedText);
                         showToast("LLM 처리 중...");
 
                         // 네트워크 연결 확인

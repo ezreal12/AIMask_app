@@ -86,7 +86,7 @@ public class APIClient {
             return;
         }
 
-        LogUtil.d(TAG, "추출된 텍스트 처리 시작: " + extractedText.substring(0, Math.min(100, extractedText.length())) + "...");
+        LogUtil.d(TAG, "추출된 텍스트 처리 시작: " + extractedText);
 
         mExecutor.execute(() -> {
             try {
