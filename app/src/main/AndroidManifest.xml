@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools">
+    xmlns:tools="http://schemas.android.com/tools"
+    package="com.siusiu.screenshot">
     <!-- 필요한 권한 추가 -->
     <uses-permission android:name="android.permission.BIND_ACCESSIBILITY_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -14,6 +15,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 필요한 권한 추가 -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Android 10 이상에서 필요한 권한 -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <application
         android:allowBackup="true"
@@ -29,7 +32,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTop">
+            android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -73,15 +76,14 @@
         <!-- 페르소나 설정 액티비티 추가 -->
         <activity
             android:name=".modules.persona.ui.UserPersonaSetupActivity"
-            android:label="사용자 페르소나 설정"
+            android:theme="@style/Theme.AIMask.NoActionBar"
             android:exported="false" />
         <!-- 플로팅 버튼 서비스 -->
         <service
             android:name=".modules.floating.FloatingButtonService"
             android:enabled="true"
             android:exported="false"
-            android:foregroundServiceType="dataSync|mediaProjection">
-        </service>
+            android:foregroundServiceType="mediaProjection|dataSync" />
     </application>
 
 </manifest>

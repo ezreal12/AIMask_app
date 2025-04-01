@@ -11,5 +11,14 @@
         android:src="@drawable/ic_floating_button"
         android:background="@drawable/bg_circular_button"
         android:contentDescription="스크린샷 촬영" />
+        
+    <ProgressBar
+        android:id="@+id/progressBar"
+        android:layout_width="60dp"
+        android:layout_height="60dp"
+        android:padding="8dp"
+        android:indeterminate="true"
+        android:visibility="gone"
+        android:background="@drawable/bg_circular_button" />
 
 </RelativeLayout>

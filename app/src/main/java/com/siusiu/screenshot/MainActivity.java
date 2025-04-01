@@ -1,13 +1,18 @@
 // 파일 경로: app/src/main/java/com/siusiu/screenshot/MainActivity.java
 package com.siusiu.screenshot;
 
+import android.Manifest;
 import android.app.Activity;
-import android.content.Intent;
-import android.content.pm.PackageManager;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.Intent;
 import android.content.ServiceConnection;
+import android.content.pm.PackageManager;
 import android.media.projection.MediaProjectionManager;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.provider.Settings;
@@ -17,11 +22,14 @@ import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
-import androidx.annotation.Nullable;
+import androidx.annotation.NonNull;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
+import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
 
+import com.google.firebase.components.BuildConfig;
 import com.siusiu.screenshot.modules.floating.FloatingButtonService;
 import com.siusiu.screenshot.modules.input.AutoInputService;
 import com.siusiu.screenshot.modules.persona.repo.UserPersonaRepository;
@@ -40,6 +48,8 @@ import com.siusiu.screenshot.utils.StorageUtil;
 public class MainActivity extends AppCompatActivity implements FloatingButtonService.OnRequestMediaProjectionListener {
     private static final String TAG = "MainActivity";
     private static final int MEDIA_PROJECTION_REQUEST_CODE = 1000;
+    private static final int REQUEST_NOTIFICATION_PERMISSION = 1001;
+    private static final int REQUEST_OVERLAY_PERMISSION = 1002;
 
     // 디버그 모드에서만 표시되는 테스트 버튼
     private Button btnTestAutoInput;
@@ -59,6 +69,18 @@ public class MainActivity extends AppCompatActivity implements FloatingButtonSer
 
     // 페르소나 설정 진행 중 여부 플래그
     private boolean mIsPersonaSetupInProgress = false;
+
+    // 알림 권한 요청을 위한 ActivityResultLauncher
+    private final ActivityResultLauncher<String> requestNotificationPermissionLauncher =
+            registerForActivityResult(new ActivityResultContracts.RequestPermission(), isGranted -> {
+                if (isGranted) {
+                    LogUtil.d(TAG, "알림 권한이 승인되었습니다");
+                    initializeApp();
+                } else {
+                    LogUtil.d(TAG, "알림 권한이 거부되었습니다");
+                    showNotificationPermissionDialog();
+                }
+            });
 
     /**
      * 서비스 연결을 관리하는 ServiceConnection 구현
@@ -112,6 +134,9 @@ public class MainActivity extends AppCompatActivity implements FloatingButtonSer
 
         // 사용자 페르소나 확인
         checkUserPersona();
+
+        // 권한 확인 및 초기화
+        checkAndRequestPermissions();
     }
 
     /**
@@ -379,5 +404,90 @@ public class MainActivity extends AppCompatActivity implements FloatingButtonSer
         }
 
         super.onDestroy();
+    }
+
+    private void checkAndRequestPermissions() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            // Android 13 이상에서는 알림 권한 필요
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED) {
+                if (shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) {
+                    showNotificationPermissionDialog();
+                } else {
+                    requestNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS);
+                }
+                return;
+            }
+        }
+
+        // 알림 권한이 있거나 Android 13 미만인 경우 앱 초기화 진행
+        initializeApp();
+    }
+
+    private void showNotificationPermissionDialog() {
+        new AlertDialog.Builder(this)
+                .setTitle("알림 권한 필요")
+                .setMessage("앱의 정상적인 동작을 위해서는 알림 권한이 필요합니다. 설정에서 알림 권한을 활성화해주세요.")
+                .setPositiveButton("설정", (dialog, which) -> {
+                    Intent intent = new Intent();
+                    intent.setAction(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                    Uri uri = Uri.fromParts("package", getPackageName(), null);
+                    intent.setData(uri);
+                    startActivity(intent);
+                })
+                .setNegativeButton("취소", (dialog, which) -> {
+                    dialog.dismiss();
+                    showPermissionRequiredToast();
+                })
+                .setCancelable(false)
+                .show();
+    }
+
+    private void showPermissionRequiredToast() {
+        NotificationManagerCompat notificationManager = NotificationManagerCompat.from(this);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationChannel channel = new NotificationChannel(
+                    "permission_required",
+                    "권한 알림",
+                    NotificationManager.IMPORTANCE_HIGH);
+            notificationManager.createNotificationChannel(channel);
+        }
+
+        androidx.core.app.NotificationCompat.Builder builder =
+                new androidx.core.app.NotificationCompat.Builder(this, "permission_required")
+                        .setSmallIcon(R.drawable.ic_floating_button)
+                        .setContentTitle("권한 필요")
+                        .setContentText("앱 사용을 위해 알림 권한이 필요합니다. 설정에서 권한을 활성화해주세요.")
+                        .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
+                        .setAutoCancel(true);
+
+        notificationManager.notify(REQUEST_NOTIFICATION_PERMISSION, builder.build());
+    }
+
+    private void initializeApp() {
+        // 서비스 시작 버튼 리스너 설정
+        btnStartService.setOnClickListener(v -> startFloatingButtonService());
+
+        // 테스트 버튼 설정
+        if (BuildConfig.DEBUG) {
+            btnTestFloatingButton.setVisibility(View.VISIBLE);
+            btnTestFloatingButton.setOnClickListener(v -> {
+                Intent intent = new Intent(MainActivity.this, TestFloatingButtonActivity.class);
+                startActivity(intent);
+            });
+        } else {
+            btnTestFloatingButton.setVisibility(View.GONE);
+        }
+
+        // 오버레이 권한 확인
+        checkOverlayPermission();
+    }
+
+    private void checkOverlayPermission() {
+        // 오버레이 권한 확인
+        if (!Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "화면 오버레이 권한이 필요합니다", Toast.LENGTH_LONG).show();
+            openOverlaySettings();
+        }
     }
 }

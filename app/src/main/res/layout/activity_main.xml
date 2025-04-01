@@ -20,7 +20,15 @@
         app:layout_constraintVertical_bias="0.15" />
 
     <!-- 메인 콘텐츠 영역 -->
-    <!-- 추후 기능 버튼 등이 이곳에 추가될 예정 -->
+    <Button
+        android:id="@+id/btnStartService"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="서비스 시작"
+        android:layout_marginTop="32dp"
+        app:layout_constraintTop_toBottomOf="@+id/tvTitle"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent" />
 
     <!-- 디버그 모드 전용 테스트 버튼 영역 -->
     <LinearLayout

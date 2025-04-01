@@ -11,6 +11,10 @@ import android.view.ViewConfiguration;
 import android.view.WindowManager;
 import android.widget.ImageView;
 import android.widget.RelativeLayout;
+import android.widget.ProgressBar;
+import android.animation.ObjectAnimator;
+import android.graphics.drawable.Drawable;
+import android.view.animation.LinearInterpolator;
 
 import com.siusiu.screenshot.R;
 import com.siusiu.screenshot.utils.Constants;
@@ -32,6 +36,11 @@ public class ButtonLayoutManager {
     // 버튼 뷰와 컨테이너
     private View mButtonView;
     private ImageView mButtonIcon;
+    
+    // 프로그레스 관련 뷰
+    private ProgressBar mProgressBar;
+    private Drawable mOriginalButtonDrawable;
+    private boolean mIsProgressMode = false;
 
     // 드래그 관련 변수
     private float mTouchStartX;
@@ -99,6 +108,21 @@ public class ButtonLayoutManager {
         LayoutInflater inflater = LayoutInflater.from(mContext);
         mButtonView = inflater.inflate(R.layout.layout_floating_button, null);
         mButtonIcon = mButtonView.findViewById(R.id.ivFloatingButton);
+        
+        // 프로그레스바 초기화
+        try {
+            mProgressBar = mButtonView.findViewById(R.id.progressBar);
+            if (mProgressBar == null) {
+                LogUtil.w(TAG, "progressBar ID가 레이아웃에 없습니다. 업데이트가 필요할 수 있습니다.");
+            } else {
+                mProgressBar.setVisibility(View.GONE);
+            }
+        } catch (Exception e) {
+            LogUtil.e(TAG, "프로그레스바 초기화 실패: " + e.getMessage());
+        }
+        
+        // 원본 버튼 이미지 저장
+        mOriginalButtonDrawable = mButtonIcon.getDrawable();
 
         // 버튼 이미지 설정
         mButtonIcon.setImageResource(R.drawable.ic_floating_button);
@@ -110,6 +134,11 @@ public class ButtonLayoutManager {
         mButtonView.setOnTouchListener(new View.OnTouchListener() {
             @Override
             public boolean onTouch(View v, MotionEvent event) {
+                // 프로그레스 모드일 때는 터치 이벤트 무시
+                if (mIsProgressMode) {
+                    return true;
+                }
+                
                 switch (event.getAction()) {
                     case MotionEvent.ACTION_DOWN:
                         // 드래그 시작점 저장
@@ -153,6 +182,55 @@ public class ButtonLayoutManager {
                 return false;
             }
         });
+    }
+
+    /**
+     * 프로그레스 모드 설정
+     * @param showProgress 프로그레스 표시 여부
+     */
+    public void setProgressMode(boolean showProgress) {
+        mIsProgressMode = showProgress;
+        
+        try {
+            if (showProgress) {
+                // 버튼 아이콘 숨기고 프로그레스 표시
+                if (mButtonIcon != null) {
+                    mButtonIcon.setVisibility(View.GONE);
+                }
+                
+                // 프로그레스바가 레이아웃에 있는 경우
+                if (mProgressBar != null) {
+                    mProgressBar.setVisibility(View.VISIBLE);
+                    mProgressBar.setIndeterminate(true);
+                } else {
+                    // 프로그레스바가 없는 경우 버튼 아이콘을 회전 애니메이션으로 대체
+                    mButtonIcon.setVisibility(View.VISIBLE);
+                    ObjectAnimator rotation = ObjectAnimator.ofFloat(mButtonIcon, "rotation", 0f, 360f);
+                    rotation.setDuration(1500);
+                    rotation.setRepeatCount(ObjectAnimator.INFINITE);
+                    rotation.setInterpolator(new LinearInterpolator());
+                    rotation.start();
+                }
+            } else {
+                // 원래 상태로 복원
+                if (mButtonIcon != null) {
+                    mButtonIcon.clearAnimation();
+                    mButtonIcon.setVisibility(View.VISIBLE);
+                    mButtonIcon.setRotation(0);
+                }
+                
+                if (mProgressBar != null) {
+                    mProgressBar.setVisibility(View.GONE);
+                }
+            }
+            
+            // 레이아웃 업데이트
+            if (mButtonView != null && mButtonView.isAttachedToWindow()) {
+                updateButtonPosition();
+            }
+        } catch (Exception e) {
+            LogUtil.e(TAG, "프로그레스 모드 변경 중 오류: " + e.getMessage());
+        }
     }
 
     /**
@@ -252,10 +330,14 @@ public class ButtonLayoutManager {
     }
 
     /**
-     * 리소스 정리
+     * 정리
      */
     public void cleanup() {
         hideButton();
+        mButtonView = null;
+        mButtonIcon = null;
+        mProgressBar = null;
+        mOriginalButtonDrawable = null;
         mContext = null;
     }
 }
